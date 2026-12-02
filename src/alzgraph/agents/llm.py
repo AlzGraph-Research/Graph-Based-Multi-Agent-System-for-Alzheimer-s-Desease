@@ -13,6 +13,16 @@ class BudgetExceeded(Exception):
     pass
 
 
+class LLMError(RuntimeError):
+    """The language model could not give a usable answer (for example a refusal)."""
+
+
+def is_llm_failure(e: BaseException) -> bool:
+    """True for errors that come from the language model rather than from our own code."""
+    return (isinstance(e, LLMError) or bool(getattr(e, "llm_failure", False))
+            or type(e).__module__.split(".")[0] == "openai")
+
+
 @dataclass
 class Budget:
     max_llm_calls: int = 16
@@ -65,5 +75,5 @@ class OpenAILLM:
                      response_format=schema)
         message = resp.choices[0].message
         if message.parsed is None:
-            raise RuntimeError(f"model refused: {message.refusal}")
+            raise LLMError(f"model refused: {message.refusal}")
         return message.parsed

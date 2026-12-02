@@ -6,7 +6,8 @@ from alzgraph.agents import graph as graph_mod
 from alzgraph.agents import run as run_mod
 from alzgraph.agents import tools as tools_mod
 from alzgraph.agents.gates import GateReport
-from alzgraph.agents.graph import STOP_LINE, SORRY_TEXT, answer_question, plan_question
+from alzgraph.agents.graph import (INTERNAL_ERROR_TEXT, SORRY_TEXT, STOP_LINE, answer_question,
+                                   plan_question)
 from alzgraph.agents.llm import Budget
 from alzgraph.agents.prompts import REFUSAL_TEXT
 from alzgraph.agents.schemas import (Claim, CriticVerdict, FinalAnswer, GateDecision,
@@ -253,3 +254,26 @@ def test_cli_missing_snapshot_exits_2(monkeypatch, capsys, tmp_path):
     code = run_mod.main(["ask", "q", "--snapshot", str(tmp_path / "missing.zip")])
     assert code == 2
     assert "Snapshot not found" in capsys.readouterr().err
+
+
+def test_focus_gene_outside_ppi_gets_card(tiny_kb, gates_pass):
+    assert "Q0" in tiny_kb.G and "Q0" not in tiny_kb.A.H
+    fake = FakeLLM({"orchestrator": [_plan(steps=[], focus=["Q0"]), _final()],
+                    "hypothesis": [_card(claims=[Claim(text="a", citations=["2"])])],
+                    "critic": [_verdict()]})
+    result = answer_question("Why Q0?", tiny_kb, fake)
+    assert result.error is None and result.answer == "answer text"
+    assert [c.gene for c in result.cards] == ["Q0"]
+    hyp_user = [u for r, u in fake.calls if r == "hypothesis"][0]
+    assert "R-HSA-1" in hyp_user and "Q0 in AD." in hyp_user
+
+
+def test_internal_error_has_own_text(tiny_kb, monkeypatch):
+    def boom(kb, cands):
+        raise ValueError("bad gate")
+    monkeypatch.setattr(graph_mod, "ranking_sanity", boom)
+    fake = FakeLLM({"orchestrator": [_plan()]})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    assert result.answer == INTERNAL_ERROR_TEXT
+    assert result.error and "bad gate" in result.error
+    assert any(ev.kind == "error" and ev.step == "gate" for ev in result.trace)

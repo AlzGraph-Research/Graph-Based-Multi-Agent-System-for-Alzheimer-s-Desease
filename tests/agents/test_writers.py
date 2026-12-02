@@ -99,3 +99,21 @@ def test_search_literature_sanitises_query(monkeypatch):
     t = terms[0]
     assert t.count("(") == t.count(")") and t.count('"') == 4
     assert search_literature('"()"', None, "x") == [] and len(terms) == 1
+
+
+def test_packet_for_gene_outside_ppi(tiny_kb):
+    assert "Q0" in tiny_kb.G and "Q0" not in tiny_kb.A.H
+    p = packet_for(tiny_kb, "Q0")
+    assert p["network"]["score"] is None
+    assert p["network"]["string_degree"] == 0
+    assert p["network"]["known_disease_gene_neighbors"] == []
+    assert [pw["id"] for pw in p["pathways"]] == ["R-HSA-1"]
+    assert p["pmids"] == ["2"]
+
+
+def test_build_packet_unchanged_for_ppi_gene(tiny_kb):
+    p = packet_for(tiny_kb, "P0")
+    assert p["network"]["score"] == round(tiny_kb.A.gs[tiny_kb.A.best_gene]["P0"], 6)
+    assert p["network"]["string_degree"] == tiny_kb.A.H.degree("P0")
+    assert len(p["network"]["known_disease_gene_neighbors"]) == 2
+    assert [pw["id"] for pw in p["pathways"]] == sorted(tiny_kb.A.gene_to_pw["P0"])

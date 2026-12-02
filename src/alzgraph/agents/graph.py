@@ -11,7 +11,7 @@ from alzgraph.agents import tools as tools_mod
 from alzgraph.agents.evidence import packet_for, search_literature
 from alzgraph.agents.gates import apply_action, evidence_coverage, ranking_sanity
 from alzgraph.agents.kb import KnowledgeBase
-from alzgraph.agents.llm import LLM, Budget, BudgetExceeded
+from alzgraph.agents.llm import LLM, Budget, BudgetExceeded, is_llm_failure
 from alzgraph.agents.prompts import (ORCHESTRATOR_ANSWER, ORCHESTRATOR_GATE, ORCHESTRATOR_PLAN,
                                      REFUSAL_TEXT)
 from alzgraph.agents.schemas import FinalAnswer, GateDecision, HypothesisCard, Plan
@@ -20,6 +20,7 @@ from alzgraph.agents.writers import _BRACKET, critique, write_card
 
 STOP_LINE = "(Stopped early: the per-question limit was reached.)"
 SORRY_TEXT = "Sorry, the language model could not be reached. Please try again."
+INTERNAL_ERROR_TEXT = "Sorry, something went wrong while answering. Please try again."
 MAX_STEPS = 4
 MAX_REVISIONS = 2
 TOP_TARGETS = 3
@@ -73,6 +74,28 @@ class State(TypedDict, total=False):
     stop: str | None
     error: str | None
     error_step: str | None
+    error_kind: str | None
+
+
+class _TaggedLLM:
+    """Wraps the LLM so any exception raised by a model call is marked as an LLM failure."""
+
+    def __init__(self, llm: LLM):
+        self._llm = llm
+
+    def structured(self, role, system, user, schema):
+        try:
+            return self._llm.structured(role, system, user, schema)
+        except Exception as e:
+            try:
+                e.llm_failure = True
+            except AttributeError:
+                pass
+            raise
+
+
+def _failure_text(e: BaseException) -> str:
+    return SORRY_TEXT if is_llm_failure(e) else INTERNAL_ERROR_TEXT
 
 
 @dataclass
@@ -159,7 +182,8 @@ def _build(ctx: _Ctx):
                 upd["stop"] = "budget"
             except Exception as e:  # noqa: BLE001 - any failure ends the run gracefully
                 ctx.add(name, "error", {"error": f"{type(e).__name__}: {str(e)[:200]}"})
-                upd.update(stop="error", error=str(e)[:200], error_step=name)
+                upd.update(stop="error", error=str(e)[:200], error_step=name,
+                           error_kind="llm" if is_llm_failure(e) else "internal")
             return upd
         return node
 
@@ -365,7 +389,7 @@ def _build(ctx: _Ctx):
             upd["answer"] = f"{lines}\n\n{STOP_LINE}" if lines else STOP_LINE
             upd["cited_pmids"] = []
         elif state.get("stop") == "error":
-            upd["answer"] = SORRY_TEXT
+            upd["answer"] = SORRY_TEXT if state.get("error_kind") == "llm" else INTERNAL_ERROR_TEXT
             upd["cited_pmids"] = []
         ctx.add("finish", "budget", {"llm_calls": budget.llm_calls,
                                      "tool_calls": budget.tool_calls,
@@ -432,18 +456,18 @@ def _build(ctx: _Ctx):
 def answer_question(question: str, kb: KnowledgeBase, llm: LLM,
                     budget: Budget | None = None) -> AgentResult:
     """Answer one question. Never raises for LLM, budget or tool errors."""
-    ctx = _Ctx(kb=kb, llm=llm, budget=budget if budget is not None else Budget())
+    ctx = _Ctx(kb=kb, llm=_TaggedLLM(llm), budget=budget if budget is not None else Budget())
     init: State = {"question": question, "plan": None, "language": "English",
                    "refused": False, "tool_results": [], "candidates": None, "keywords": None,
                    "gate_reports": [], "gates_passed": False, "decision": None, "fetch_more": False,
                    "targets": None, "extra": {}, "feedback": {}, "drafts": {}, "rounds": {},
                    "accepted": [], "answer": None, "cited_pmids": [], "stop": None,
-                   "error": None, "error_step": None}
+                   "error": None, "error_step": None, "error_kind": None}
     try:
         state = _build(ctx).invoke(init, {"recursion_limit": 50})
     except Exception as e:  # noqa: BLE001 - last-resort guard around the graph itself
         ctx.add("finish", "error", {"error": f"{type(e).__name__}: {str(e)[:200]}"})
-        return AgentResult(answer=SORRY_TEXT, language="English", cards=[], trace=ctx.trace,
+        return AgentResult(answer=_failure_text(e), language="English", cards=[], trace=ctx.trace,
                            cited_pmids=[], stopped_by_budget=False, error=str(e)[:200])
     return AgentResult(answer=state.get("answer") or "",
                        language=state.get("language") or "English",
