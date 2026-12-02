@@ -26,10 +26,11 @@ env/
 .ipynb_checkpoints/
 
 # Data and caches (commit download scripts, not raw data)
-data/raw/
-data/cache/
+data/
 *.parquet
 *.pkl
+*.zip
+reports/
 
 # IDE / OS
 .vscode/
