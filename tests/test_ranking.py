@@ -76,3 +76,37 @@ def test_top_genes_stable_across_hash_seeds(alz_cache):
                            capture_output=True, text=True, encoding="utf-8", check=True)
         outs.append(json.loads(r.stdout.strip().splitlines()[-1]))
     assert outs[0] == outs[1]
+
+
+def _tiny_graph(tiny_work):
+    from alzgraph.graph.build import build_graph
+    return build_graph(*[json.loads((tiny_work / f"{n}.json").read_text(encoding="utf-8"))
+                         for n in ("opentargets", "string", "reactome", "pubmed_counts")])
+
+
+def test_gene_scores_keys(tiny_work):
+    from alzgraph.graph.build import ppi_graph
+    from alzgraph.ranking.methods import gene_scores
+    G = _tiny_graph(tiny_work)
+    H = ppi_graph(G)
+    seeds = {n for n in H.nodes if G.nodes[n]["is_seed"]}
+    gs = gene_scores(H, seeds)
+    assert set(gs) == {"rwr", "rwr_degnorm", "sp", "aa", "degree"}
+    for scores in gs.values():
+        assert set(scores) == set(H.nodes)
+
+
+def test_evaluate_runs_on_tiny(tiny_work):
+    from alzgraph.ranking.analyze import analyze
+    A = analyze(_tiny_graph(tiny_work))
+    assert set(A.summary["gene_auroc"]) == {"rwr", "rwr_degnorm", "sp", "aa", "degree"}
+    assert A.summary["info"]["seeds"] == len(A.seeds)
+
+
+def test_analyze_without_seeds_raises(tiny_work):
+    from alzgraph.ranking.analyze import analyze
+    G = _tiny_graph(tiny_work)
+    for n in G.nodes:
+        G.nodes[n]["is_seed"] = False
+    with pytest.raises(ValueError):
+        analyze(G)

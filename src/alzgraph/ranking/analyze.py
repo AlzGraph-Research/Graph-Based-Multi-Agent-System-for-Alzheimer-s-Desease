@@ -31,7 +31,7 @@ class Analysis:
     gene_to_pw: dict
 
 
-def analyze(G):
+def analyze(G, summary=None):
     H = ppi_graph(G)
     seeds = {n for n in H.nodes if G.nodes[n]["is_seed"]}
     if not seeds:
@@ -41,7 +41,8 @@ def analyze(G):
     members = pathway_members(G, universe)
     known_nonseed = {n for n in H.nodes if n not in seeds and ot_score(G, n) >= NOVEL_BELOW}
 
-    summary = evaluate(H, members, seeds, known_nonseed)
+    if summary is None:
+        summary = evaluate(H, members, seeds, known_nonseed)
     best_gene = best_method(summary.get("gene_auroc", {}), GRAPH_GENE_METHODS, "rwr")
     best_pw = best_method(summary.get("pw_auroc", {}), GRAPH_PATHWAY_METHODS, "rwr_sqrt")
 
