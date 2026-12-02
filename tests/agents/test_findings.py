@@ -1,10 +1,11 @@
 import json
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from alzgraph.agents import findings as F
-from alzgraph.agents.graph import AgentResult
+from alzgraph.agents.graph import AgentResult, TraceEvent
 from alzgraph.agents.run import main
 from alzgraph.agents.schemas import Claim, HypothesisCard
 from alzgraph.snapshot import export_snapshot
@@ -23,8 +24,9 @@ def test_default_questions_ids_and_kinds(tiny_kb):
 def test_run_findings_with_fake_llm(tiny_kb, monkeypatch):
     card = HypothesisCard(gene="P0", chain=["S0", "P0"], rationale="r", graph_evidence=["e"],
                           claims=[Claim(text="t", citations=["1"])], uncertainty="u")
+    ev = TraceEvent(step="gate", kind="tool", detail={"x": np.float64(1.5), "s": {1}}, ms=3)
     results = iter([
-        AgentResult(answer="a", language="English", cards=[card], trace=[], cited_pmids=["1"],
+        AgentResult(answer="a", language="English", cards=[card], trace=[ev], cited_pmids=["1"],
                     stopped_by_budget=False, error=None),
         AgentResult(answer="refused", language="English", cards=[], trace=[], cited_pmids=[],
                     stopped_by_budget=False, error=None),
@@ -37,6 +39,7 @@ def test_run_findings_with_fake_llm(tiny_kb, monkeypatch):
     assert isinstance(doc["entries"][0]["cards"][0], dict)
     assert doc["entries"][0]["id"] == "q01"
     json.dumps(doc)
+    F.Findings.model_validate(doc)
 
 
 def test_load_findings_fixture():

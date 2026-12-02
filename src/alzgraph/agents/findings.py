@@ -61,7 +61,8 @@ def result_to_dict(result: AgentResult) -> dict:
         "cited_pmids": list(result.cited_pmids),
         "stopped_by_budget": result.stopped_by_budget,
         "error": result.error,
-        "trace": [{"step": e.step, "kind": e.kind, "detail": e.detail, "ms": e.ms}
+        "trace": [{"step": e.step, "kind": e.kind,
+                   "detail": json.loads(json.dumps(e.detail, default=str)), "ms": e.ms}
                   for e in result.trace],
     }
 
