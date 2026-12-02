@@ -95,6 +95,40 @@ This downloads and ranks everything and takes about 15-25 minutes the first time
 is cached under `data/cache/`; the report, `graph.png` and `graph.html` go to `reports/`.
 Useful flags: `--disease-id MONDO_0004975`, `--refresh`, `--skip-llm`, `--no-open`.
 
+## Data snapshot
+
+A frozen, checksummed copy of the Alzheimer data (graph, rankings, evaluation, PubMed
+evidence and the four raw source files) so the app can run without re-downloading anything.
+It is a single zip with a `manifest.json` holding the SHA-256 of every file.
+
+- Frozen on: 2026-12-02
+- Release tag: `data-alzheimer-2026-12-02` (asset `snapshot-MONDO_0004975-2026-12-02.zip`)
+
+Create it from the local cache:
+
+```bash
+python -m alzgraph.snapshot export --disease-id MONDO_0004975 --out dist
+```
+
+Load it (read-only, nothing is extracted to disk; a bad checksum raises `SnapshotError`):
+
+```python
+from pathlib import Path
+from alzgraph.snapshot import load_snapshot
+
+snap = load_snapshot(Path("snapshot-MONDO_0004975-2026-12-02.zip"))
+snap.manifest["counts"]       # nodes, edges, seeds, pathways
+snap.graph                    # networkx graph
+snap.analysis["top_genes"]    # ranked candidate genes
+```
+
+Sources and licences:
+
+- Open Targets: CC0
+- STRING: CC BY 4.0
+- Reactome: CC0 / CC BY 4.0
+- PubMed abstracts: copyright of their publishers; included for research use
+
 ## Tests
 
 ```bash
