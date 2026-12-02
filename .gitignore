@@ -27,6 +27,7 @@ env/
 
 # Data and caches (commit download scripts, not raw data)
 data/
+!tests/data/
 *.parquet
 *.pkl
 *.zip
