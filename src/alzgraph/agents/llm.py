@@ -7,6 +7,8 @@ from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
 Role = Literal["orchestrator", "hypothesis", "critic"]
+CLIENT_TIMEOUT_S = 30
+CLIENT_MAX_RETRIES = 1
 
 
 class BudgetExceeded(Exception):
@@ -61,7 +63,8 @@ class OpenAILLM:
         self.orchestrator_model = os.environ.get("ORCHESTRATOR_MODEL") or self.model
         if client is None:
             from openai import OpenAI
-            client = OpenAI(api_key=api_key, base_url=os.environ.get("LLM_BASE_URL") or None)
+            client = OpenAI(api_key=api_key, base_url=os.environ.get("LLM_BASE_URL") or None,
+                            timeout=CLIENT_TIMEOUT_S, max_retries=CLIENT_MAX_RETRIES)
         self.client = client
 
     def structured(self, role: Role, system: str, user: str, schema: type[T]) -> T:
