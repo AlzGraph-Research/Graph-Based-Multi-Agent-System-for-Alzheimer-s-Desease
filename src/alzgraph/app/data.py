@@ -73,6 +73,10 @@ def snapshot_path() -> Path:
                         cache_dir() / SNAPSHOT_URL.rsplit("/", 1)[-1])
 
 
+def findings_match_snapshot(findings, expected_sha: str) -> bool:
+    return getattr(findings, "snapshot_sha256", None) == expected_sha
+
+
 def findings_path() -> Path | None:
     override = os.environ.get("ALZGRAPH_FINDINGS")
     if override:

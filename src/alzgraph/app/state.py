@@ -12,7 +12,13 @@ from alzgraph.agents.findings import Findings, FindingsError, load_findings
 from alzgraph.agents.graph import _redact
 from alzgraph.agents.kb import KnowledgeBase, load_kb
 from alzgraph.app import queries
-from alzgraph.app.data import DownloadError, findings_path, snapshot_path
+from alzgraph.app.data import (
+    SNAPSHOT_SHA256,
+    DownloadError,
+    findings_match_snapshot,
+    findings_path,
+    snapshot_path,
+)
 from alzgraph.app.graphview import to_html
 from alzgraph.app.limits import AgentGate, DailyCounter, limits_from_env
 from alzgraph.app.render import md_escape
@@ -66,6 +72,13 @@ def kb_or_stop() -> KnowledgeBase:
         return get_kb()
     except LOAD_ERRORS as e:
         fail_page(e)
+
+
+def findings_match_pinned_snapshot(findings) -> bool:
+    """True unless we run on the pinned snapshot and the findings came from another one."""
+    if os.environ.get("ALZGRAPH_SNAPSHOT"):
+        return True
+    return findings_match_snapshot(findings, SNAPSHOT_SHA256)
 
 
 def findings_or_stop() -> Findings | None:

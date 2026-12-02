@@ -16,6 +16,8 @@ if findings is None:
 
 st.caption(md_escape(f"Model {findings.model}, created {findings.created_at}, "
                      f"snapshot {findings.snapshot}"))
+if not state.findings_match_pinned_snapshot(findings):
+    st.warning("These findings were produced from a different data snapshot.")
 query = st.text_input("Filter by gene or keyword").strip().lower()
 
 
@@ -43,8 +45,10 @@ c2.download_button("Download Markdown",
 for e in entries:
     st.subheader(md_escape(e.question))
     st.markdown(md_escape(e.answer))
+    if e.error:
+        st.caption("Part of this answer could not be completed.")
     if not e.cards:
-        st.caption("No accepted cards for this question.")
+        st.caption("No verified hypothesis card for this question.")
     for c in e.cards:
         with st.container(border=True):
             st.markdown(card_markdown(c.model_dump()))
