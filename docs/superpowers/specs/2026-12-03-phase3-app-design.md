@@ -1,6 +1,6 @@
 # Design: Phase 3 — research app and public deploy
 
-_Date: 2026-12-03 · Status: draft · Parent spec: [2026-12-02-agentic-integration-design.md](2026-12-02-agentic-integration-design.md) (§7, phase 3)_
+_Date: 2026-12-03 · Status: approved · Parent spec: [2026-12-02-agentic-integration-design.md](2026-12-02-agentic-integration-design.md) (§7, phase 3)_
 
 ## 1. Intent
 
@@ -251,3 +251,10 @@ M7 (critic not shown graph data) stays open unless it is cheap.
 - Findings are a separate release asset, so prompts or model can be re-run without
   re-freezing the data.
 - The teammate's unverified hypotheses are not shown in the findings library.
+
+## 10. Decisions after review
+
+- The paid findings run is part of the plan, as its last checkpoint. The owner confirms again
+  right before it runs.
+- The owner accepts that the per-session limit is a courtesy. The bill guards are the 100-per-day
+  limit and an OpenAI monthly hard limit of **$5**, which the README tells the owner to set.
