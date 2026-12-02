@@ -1,0 +1,255 @@
+import json
+
+import pytest
+
+from alzgraph.agents import graph as graph_mod
+from alzgraph.agents import run as run_mod
+from alzgraph.agents import tools as tools_mod
+from alzgraph.agents.gates import GateReport
+from alzgraph.agents.graph import STOP_LINE, SORRY_TEXT, answer_question, plan_question
+from alzgraph.agents.llm import Budget
+from alzgraph.agents.prompts import REFUSAL_TEXT
+from alzgraph.agents.schemas import (Claim, CriticVerdict, FinalAnswer, GateDecision,
+                                     HypothesisCard, Plan, ToolCall)
+from tests.agents.fakes import FakeLLM
+
+TOP3 = ["P3", "P4", "P5"]  # top 3 candidates of the tiny fixture
+
+
+def _step(tool, **kw):
+    base = dict(keywords=None, gene=None, gene_b=None, pathway_id=None, exclude_hubs=None)
+    return ToolCall(tool=tool, **{**base, **kw})
+
+
+def _plan(steps=None, focus=None, in_scope=True):
+    return Plan(in_scope=in_scope, refusal_reason=None if in_scope else "off topic",
+                language="English", steps=steps if steps is not None else [_step("find_candidates")],
+                focus_genes=focus or [])
+
+
+def _card(gene="X", claims=None):
+    return HypothesisCard(gene=gene, chain=["S0", gene], rationale=f"why {gene}",
+                          graph_evidence=["g"], claims=claims or [], uncertainty="u")
+
+
+def _verdict(v="accept", problems=None, query=None):
+    return CriticVerdict(gene="X", verdict=v, problems=problems or [], literature_query=query)
+
+
+def _final(text="answer text", pmids=None):
+    return FinalAnswer(answer=text, cited_pmids=pmids or [])
+
+
+def _pass(name):
+    return lambda kb, cands: GateReport(name, True, {}, [], "ok")
+
+
+@pytest.fixture(autouse=True)
+def no_network(monkeypatch):
+    calls = []
+
+    def fake_search(gene, topic, disease_name, k=5):
+        calls.append((gene, topic, k))
+        return [{"pmid": f"9{len(calls)}", "year": "2021", "title": "extra",
+                 "abstract": "extra abstract"}]
+    monkeypatch.setattr(graph_mod, "search_literature", fake_search)
+    return calls
+
+
+@pytest.fixture
+def gates_pass(monkeypatch):
+    monkeypatch.setattr(graph_mod, "ranking_sanity", _pass("ranking_sanity"))
+    monkeypatch.setattr(graph_mod, "evidence_coverage", _pass("evidence_coverage"))
+
+
+def _first_steps(trace):
+    out = []
+    for ev in trace:
+        if not out or out[-1] != ev.step:
+            out.append(ev.step)
+    seen, order = set(), []
+    for s in out:
+        if s not in seen:
+            seen.add(s)
+            order.append(s)
+    return order
+
+
+def test_happy_path_trace_order(tiny_kb, gates_pass):
+    fake = FakeLLM({"orchestrator": [_plan(), _final()],
+                    "hypothesis": [_card(), _card(), _card()],
+                    "critic": [_verdict()] * 3})
+    budget = Budget()
+    result = answer_question("Which genes?", tiny_kb, fake, budget)
+    assert result.error is None and not result.stopped_by_budget
+    assert _first_steps(result.trace) == ["plan", "run_tools", "gate", "hypothesize",
+                                          "critique", "compose", "finish"]
+    assert len(result.cards) == 3
+    assert [c.gene for c in result.cards] == TOP3
+    assert result.answer == "answer text" and result.language == "English"
+    assert budget.llm_calls == 8 == len(fake.calls)
+    kinds = {ev.kind for ev in result.trace}
+    assert {"llm", "tool", "gate", "verdict"} <= kinds
+    json.dumps([ev.detail for ev in result.trace])  # JSON-serialisable
+    assert all(isinstance(ev.ms, int) for ev in result.trace)
+
+
+def test_out_of_scope_skips_tools(tiny_kb):
+    fake = FakeLLM({"orchestrator": [_plan(in_scope=False)]})
+    result = answer_question("Best pizza?", tiny_kb, fake)
+    assert result.answer == REFUSAL_TEXT
+    assert not [ev for ev in result.trace if ev.kind == "tool"]
+    assert len(fake.calls) == 1 and result.cards == [] and result.cited_pmids == []
+    assert result.trace[-1].step == "finish"
+
+
+def test_gate_failure_triggers_decision(tiny_kb, monkeypatch):
+    real_fc = tools_mod.find_candidates
+
+    def hubby(kb, keywords=None, method=None, exclude_hubs=False, k=10):
+        res = real_fc(kb, keywords, method=method, exclude_hubs=exclude_hubs, k=k)
+        for c in res["candidates"]:
+            c["is_hub"] = True
+        return res
+    monkeypatch.setitem(tools_mod.TOOLS, "find_candidates", hubby)
+    monkeypatch.setattr(graph_mod, "ranking_sanity",
+                        lambda kb, c: GateReport("ranking_sanity", False, {}, [], "bad"))
+    monkeypatch.setattr(graph_mod, "evidence_coverage", _pass("evidence_coverage"))
+    fake = FakeLLM({"orchestrator": [_plan(), GateDecision(action="exclude_hubs", reason="hubs"),
+                                     _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    assert result.error is None
+    decisions = [ev for ev in result.trace if ev.kind == "decision"]
+    assert len(decisions) == 1 and decisions[0].step == "decide"
+    assert decisions[0].detail["action"] == "exclude_hubs"
+    assert decisions[0].detail["n_hubs"] == 0 and decisions[0].detail["candidates"]
+    assert _first_steps(result.trace)[:5] == ["plan", "run_tools", "gate", "decide",
+                                              "hypothesize"]
+    assert len(result.cards) == 3
+
+
+def test_revision_loop_capped(tiny_kb, gates_pass):
+    fake = FakeLLM({"orchestrator": [_plan(), _final("composed")],
+                    "hypothesis": [_card()] * 9,
+                    "critic": [_verdict("revise", ["claim is overstated"])] * 9})
+    result = answer_question("Which genes?", tiny_kb, fake, Budget(max_llm_calls=50))
+    assert result.error is None and not result.stopped_by_budget
+    hyp_users = [u for role, u in fake.calls if role == "hypothesis"]
+    for g in TOP3:
+        assert sum(f"Gene: {g}\n" in u for u in hyp_users) == 3
+    assert sum("claim is overstated" in u for u in hyp_users) == 6
+    assert result.cards == []
+    assert result.answer == "composed"
+    dropped = [ev for ev in result.trace if ev.kind == "error" and "dropped_card" in ev.detail]
+    assert sorted(ev.detail["dropped_card"] for ev in dropped) == TOP3
+
+
+def test_need_more_evidence_fetches_literature(tiny_kb, gates_pass, no_network):
+    fake = FakeLLM({"orchestrator": [_plan(steps=[], focus=["p0"]), _final()],
+                    "hypothesis": [_card(), _card()],
+                    "critic": [_verdict("need_more_evidence", ["missing"], "tau"),
+                               _verdict()]})
+    result = answer_question("Tell me about P0", tiny_kb, fake)
+    assert result.error is None
+    assert no_network == [("P0", "tau", 5)]
+    second = [u for role, u in fake.calls if role == "hypothesis"][1]
+    assert "extra abstract" in second and "missing" in second
+    assert [c.gene for c in result.cards] == ["P0"]
+
+
+def test_unknown_focus_gene_dropped(tiny_kb, gates_pass):
+    fake = FakeLLM({"orchestrator": [_plan(steps=[], focus=["NOPE", "P0"]), _final()],
+                    "hypothesis": [_card()], "critic": [_verdict()]})
+    result = answer_question("NOPE and P0?", tiny_kb, fake)
+    assert result.error is None
+    assert any(ev.kind == "error" and ev.detail == {"dropped_gene": "NOPE"}
+               for ev in result.trace)
+    assert [c.gene for c in result.cards] == ["P0"]
+
+
+def test_no_targets_goes_to_compose(tiny_kb):
+    fake = FakeLLM({"orchestrator": [_plan(steps=[_step("explain_gene", gene="P0")]),
+                                     _final("explained")]})
+    result = answer_question("Explain P0", tiny_kb, fake)
+    assert result.error is None and result.answer == "explained"
+    steps = _first_steps(result.trace)
+    assert "hypothesize" not in steps and "critique" not in steps
+    assert "explain_gene" in [u for r, u in fake.calls if r == "orchestrator"][1]
+
+
+def test_step_with_missing_args_is_skipped(tiny_kb):
+    fake = FakeLLM({"orchestrator": [_plan(steps=[_step("explain_gene")]), _final()]})
+    result = answer_question("Explain", tiny_kb, fake)
+    assert result.error is None
+    assert any(ev.step == "run_tools" and ev.kind == "error" for ev in result.trace)
+    assert not [ev for ev in result.trace if ev.kind == "tool"]
+
+
+def test_budget_stop(tiny_kb, gates_pass):
+    fake = FakeLLM({"orchestrator": [_plan(), _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    budget = Budget(max_llm_calls=3)
+    result = answer_question("Which genes?", tiny_kb, fake, budget)
+    assert result.stopped_by_budget is True
+    assert result.answer.endswith(STOP_LINE)
+    assert budget.llm_calls == 3 == len(fake.calls)
+    assert any(ev.kind == "budget" and ev.step == "hypothesize" for ev in result.trace)
+    assert result.trace[-1].step == "finish"
+
+
+def test_budget_stop_keeps_accepted_cards(tiny_kb, gates_pass):
+    fake = FakeLLM({"orchestrator": [_plan(), _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Which genes?", tiny_kb, fake, Budget(max_llm_calls=5))
+    assert result.stopped_by_budget is True
+    assert [c.gene for c in result.cards] == ["P3"]
+    assert result.answer == f"P3: why X\n\n{STOP_LINE}"
+
+
+def test_llm_error_becomes_answer(tiny_kb):
+    fake = FakeLLM({"orchestrator": [RuntimeError("rate limit")]})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    assert result.error == "rate limit"
+    assert result.answer == SORRY_TEXT
+    assert any(ev.kind == "error" and ev.step == "plan" for ev in result.trace)
+    assert result.trace[-1].step == "finish" and result.language == "English"
+
+
+def test_compose_strips_unverified_pmids(tiny_kb):
+    fake = FakeLLM({"orchestrator": [
+        _plan(steps=[], focus=["P0"]),
+        _final("P0 may matter (PMID:1) [PMID:12345] [network:0.3].", ["1", "12345"])],
+        "hypothesis": [_card(claims=[Claim(text="a", citations=["1"])])],
+        "critic": [_verdict()]})
+    result = answer_question("P0?", tiny_kb, fake)
+    assert result.error is None
+    assert result.cited_pmids == ["1"]
+    assert "12345" not in result.answer and "network:0.3" not in result.answer
+    assert "PMID:1" in result.answer
+    errs = [ev for ev in result.trace if ev.kind == "error" and ev.step == "compose"]
+    assert errs and "12345" in json.dumps(errs[0].detail)
+
+
+def test_plan_question_truncates_steps():
+    fake = FakeLLM({"orchestrator": [_plan(steps=[_step("search_pathways", keywords=["a"])] * 6)]})
+    budget = Budget()
+    plan = plan_question("q", fake, budget)
+    assert len(plan.steps) == 4 and budget.llm_calls == 1
+
+
+def test_cli_runs_with_fake(tiny_kb, monkeypatch, capsys, gates_pass):
+    fake = FakeLLM({"orchestrator": [_plan(), _final("cli answer")],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    monkeypatch.setattr(run_mod, "load_kb", lambda path=None: tiny_kb)
+    monkeypatch.setattr(run_mod, "OpenAILLM", lambda: fake)
+    code = run_mod.main(["ask", "Which genes?", "--trace"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "cli answer" in out and "PMIDs:" in out and "finish" in out
+
+
+def test_cli_missing_snapshot_exits_2(monkeypatch, capsys, tmp_path):
+    code = run_mod.main(["ask", "q", "--snapshot", str(tmp_path / "missing.zip")])
+    assert code == 2
+    assert "Snapshot not found" in capsys.readouterr().err
