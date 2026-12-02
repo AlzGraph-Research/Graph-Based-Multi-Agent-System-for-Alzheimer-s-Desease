@@ -55,3 +55,17 @@ def test_handle_question_exception_is_generic(monkeypatch):
     assert out["status"] == "ok" and out["result"] is None
     assert "sk-123" not in out["message"]
     assert s["questions_used"] == 1
+
+
+def test_handle_question_failure_logs_class_only(monkeypatch, caplog):
+    import logging
+
+    def boom(*a, **k):
+        raise ValueError("secret sk-abc123")
+
+    monkeypatch.setattr(chat, "answer_question", boom)
+    with caplog.at_level(logging.ERROR, logger=chat.__name__):
+        out = handle_question("why?", {}, _gate(), object(), object())
+    assert out["status"] == "ok" and out["message"]
+    assert "ValueError" in caplog.text
+    assert "secret" not in caplog.text and "sk-abc123" not in caplog.text
