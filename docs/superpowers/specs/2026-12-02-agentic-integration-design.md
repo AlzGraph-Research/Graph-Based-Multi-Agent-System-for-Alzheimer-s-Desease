@@ -68,6 +68,38 @@ also dropped: it contradicts the multi-agent framing and is hard to evaluate.
 
 ## 5. Architecture
 
+### 5.0 Two modes: building data vs answering questions
+
+The system has two separate modes. Only the second one is agentic.
+
+```
+ ┌── MODE 1: BUILD DATA (offline, team) ─────┐     ┌── MODE 2: ANSWER (online, public) ─────┐
+ │  CLI: python -m alzgraph.cli alzheimer    │     │  user: "why is SRC a candidate?"       │
+ │  OpenTargets → STRING → Reactome → PubMed │     │     ▼                                  │
+ │  → graph → ranking → evaluation           │     │  Orchestrator (LLM) picks tools        │
+ │  deterministic, NO LLM                    │     │  → Hypothesis ⇄ Critic                 │
+ │  15–25 min, run occasionally              │     │  → answer + citations in seconds       │
+ └──────────────┬────────────────────────────┘     └──────────────▲─────────────────────────┘
+                └───────► SNAPSHOT (frozen graph) ────────────────┘
+                          read-only for the app
+```
+
+- **Mode 1** is the teammate's pipeline. Fetching data needs no decisions (the sources and
+  their order never change), so it uses no LLM; failed API calls are retried in code. It is run
+  by the team on their own machines (later possibly a GitHub Actions job) and produces the
+  snapshot (§5.2).
+- **Mode 2** is the agent system. The public app **only reads** the snapshot: it never
+  downloads source data and never writes. There is one Orchestrator, and it belongs to Mode 2.
+- **No admin role or login in the app.** The split between the modes is by process, not by
+  user role: only people with repo access and API keys can run Mode 1, and every app visitor
+  can only ask questions. An admin role becomes necessary only if the app later gets a button
+  that triggers Mode 1 (e.g. "add a disease", "refresh data"), because that spends API quota
+  and 15–25 minutes; that is part of phase 5.
+- In phase 4 the snapshot moves into Neo4j. Its role stays the same: Mode 1 writes it,
+  Mode 2 reads it.
+
+### 5.1 Mode 2 flow
+
 ```
  user question (Streamlit chat)
         │
@@ -94,7 +126,7 @@ also dropped: it contradicts the multi-agent framing and is hard to evaluate.
 Orchestration is a **LangGraph** state graph: deterministic nodes for tools and gates,
 LLM nodes for the three agents, conditional edges for the Gate and Critic loops.
 
-### 5.1 Tool layer (from the teammate's pipeline)
+### 5.2 Tool layer (from the teammate's pipeline)
 
 Package `src/alzgraph/`, split along the existing step functions:
 
@@ -112,7 +144,7 @@ Package `src/alzgraph/`, split along the existing step functions:
 Fixes made during the move (behaviour-preserving): data paths relative to the repo root
 instead of `../data`; `pyvis` added to requirements; `.env.example` instead of `.env`.
 
-### 5.2 Data snapshot
+### 5.3 Data snapshot
 
 - The Alzheimer data is built once locally with the CLI and **frozen** (date recorded), so the
   app, the report and the demo video show the same numbers.
@@ -121,7 +153,7 @@ instead of `../data`; `pyvis` added to requirements; `.env.example` instead of `
 - `graph.pkl` is replaced by a portable format (node-link JSON) because pickles break across
   library versions and are unsafe to load from a download.
 
-### 5.3 Agents
+### 5.4 Agents
 
 All agent outputs are **structured** (JSON schema / Pydantic), never free text parsed with regex.
 
@@ -155,7 +187,7 @@ current regex PMID check, which lets `[0]` and `[network:…]` through.
 name; the Orchestrator may refine the match from the list of pathway names it is shown.
 Candidates are then restricted to genes in those pathways and ranked with the selected method.
 
-### 5.4 Tests: "the agents work well"
+### 5.5 Tests: "the agents work well"
 
 1. **Unit tests** for tools on a small fixture graph, no network access.
 2. **Regression test**: the modular code reproduces the teammate's Alzheimer evaluation table
@@ -176,7 +208,11 @@ Candidates are then restricted to genes in those pathways and ranked with the se
 - One **milestone** per phase, one **Issue** per task, labels from CONTRIBUTING
   (`agents`, `graph`, `ranking`, `eval`, `app`, `data`, `docs`) created first.
 - Branch per issue (`feat/…`, `chore/…`), PR with the template and `Closes #n`, squash merge,
-  branch deleted.
+  branch deleted. No direct pushes to `main`.
+- **Review and merge, for now:** Daffa reviews and merges the PRs without a second reviewer. This departs from
+  CONTRIBUTING.md's "at least one teammate approves"; `main` therefore gets no branch-protection
+  rule that requires an approval (it would block self-merge). Revisit when teammates join the
+  coding work, and update CONTRIBUTING.md then.
 - The commit that imports the teammate's code is authored by Daffa with
   `Co-authored-by: Heroheru <102658046+Heroheru@users.noreply.github.com>`.
   No Claude co-author trailers anywhere.
@@ -201,6 +237,7 @@ the sample-question set, fixture graph contents, and the hosting platform choice
 
 ## 9. Open questions
 
-- Which LLM provider/model and key the team uses for development and the demo.
-- Who reviews and merges PRs (see §6), and whether `main` gets branch protection.
-- Whether the Parkinson canvases stay in the repo root, move to `docs/drafts/`, or are removed.
+- Which LLM provider/model and key the team uses for development and the demo (needed in
+  phase 2, not phase 1).
+- Whether the Parkinson canvases stay in the repo root, move to `docs/drafts/`, or are removed
+  (proposal: move to `docs/drafts/`).
