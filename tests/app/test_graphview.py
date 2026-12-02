@@ -24,3 +24,14 @@ def test_to_html_escapes_labels():
 def test_to_html_colours():
     assert COLORS["seed"] == "#d62728"
     assert "#d62728" in to_html(_g())
+
+
+def test_to_html_hostile_node_id():
+    g = nx.Graph()
+    bad = "</script><img src=x onerror=alert(1)>"
+    g.add_node(bad, node_type="gene", label="L", is_seed=False, novel=False)
+    g.add_node("s", node_type="gene", label="S", is_seed=True, novel=False)
+    g.add_edge(bad, "s")
+    out = to_html(g)
+    assert "</script><img" not in out
+    assert "<img src=x" not in out

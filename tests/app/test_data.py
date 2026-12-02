@@ -89,5 +89,15 @@ def test_snapshot_path_env_override(monkeypatch, tmp_path):
 
 
 def test_findings_path_none_without_pin(monkeypatch):
+    monkeypatch.setattr(data, "FINDINGS_SHA256", None)
+    monkeypatch.setattr(data, "FINDINGS_URL", None)
     monkeypatch.delenv("ALZGRAPH_FINDINGS", raising=False)
     assert data.findings_path() is None
+
+
+def test_findings_match_snapshot():
+    class F:
+        snapshot_sha256 = "abc"
+
+    assert data.findings_match_snapshot(F(), "abc") is True
+    assert data.findings_match_snapshot(F(), "def") is False
