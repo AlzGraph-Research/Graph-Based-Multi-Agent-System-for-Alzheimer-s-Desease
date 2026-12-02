@@ -1,6 +1,6 @@
 # Design: integrate the pathway pipeline and build the agent layer
 
-_Date: 2026-12-02 · Status: draft for approval_
+_Date: 2026-12-02 · Status: approved_
 
 ## 1. Intent
 
@@ -49,8 +49,9 @@ cited, checked answers.
 - Public demo, free hosting (Streamlit Community Cloud or Hugging Face Spaces): no database
   server, ephemeral disk, secrets via the platform.
 - PubMed and Reactome rate limits: the full pipeline takes ~15–25 min per disease.
-- LLM provider is not decided; the teammate's code uses an OpenAI-compatible endpoint
-  (`LLM_BASE_URL`, `LLM_API_KEY`, `LLM_MODEL`), which keeps the provider swappable.
+- LLM provider: **OpenAI**. The code keeps the teammate's OpenAI-compatible settings
+  (`LLM_API_KEY`, `LLM_MODEL`, optional `LLM_BASE_URL`), so the provider stays swappable.
+  The Orchestrator may use a cheaper model than Hypothesis/Critic (separate env variables).
 - Commits are authored by the human only; no Claude co-author trailers.
 - Python 3.11+ (the teammate used 3.11).
 
@@ -221,7 +222,7 @@ Candidates are then restricted to genes in those pathways and ranked with the se
 
 | Phase | Content | Done when |
 |---|---|---|
-| 1. Integration | repo hygiene (gitignore, `.env.example`, labels); import pipeline; split into modules; regression test; frozen snapshot release | regression test passes; snapshot downloadable |
+| 1. Integration | repo hygiene (gitignore, `.env.example`, labels, canvases → `docs/drafts/`); import pipeline; split into modules; regression test; frozen snapshot release | regression test passes; snapshot downloadable |
 | 2. Agents | query tools; Gates; Orchestrator, Hypothesis, Critic in LangGraph; behaviour tests; trace | behaviour tests pass with mocked and real LLM |
 | 3. App + deploy | Streamlit chat + graph view + trace panel; public deploy | public URL answers the sample questions |
 | 4. Neo4j | graph stored in Neo4j (AuraDB Free); `paths_between` etc. backed by Cypher; NetworkX still runs the algorithms | same answers as phase 3 |
@@ -235,9 +236,8 @@ storage backend, so Neo4j swaps in without changing the agents.
 Exact module boundaries, the Pydantic schemas, prompt wording, budget limits, hub percentile,
 the sample-question set, fixture graph contents, and the hosting platform choice in phase 3.
 
-## 9. Open questions
+## 9. Decisions after review
 
-- Which LLM provider/model and key the team uses for development and the demo (needed in
-  phase 2, not phase 1).
-- Whether the Parkinson canvases stay in the repo root, move to `docs/drafts/`, or are removed
-  (proposal: move to `docs/drafts/`).
+- LLM provider: OpenAI (exact models left to the builder, set through env variables).
+- The Parkinson canvases move to `docs/drafts/` as part of phase 1 repo hygiene.
+- PRs are reviewed and merged by Daffa alone for now (§6).
