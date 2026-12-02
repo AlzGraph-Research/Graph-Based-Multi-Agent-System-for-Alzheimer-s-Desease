@@ -277,3 +277,16 @@ def test_internal_error_has_own_text(tiny_kb, monkeypatch):
     assert result.answer == INTERNAL_ERROR_TEXT
     assert result.error and "bad gate" in result.error
     assert any(ev.kind == "error" and ev.step == "gate" for ev in result.trace)
+
+
+def test_compose_allows_only_claim_cited_pmids(tiny_kb, gates_pass, no_network):
+    # the live search adds PMID 91 to P0's packet, but no accepted claim cites it
+    fake = FakeLLM({"orchestrator": [
+        _plan(steps=[], focus=["P0"]),
+        _final("P0 (PMID:1) and more (PMID 91).", ["1", "91"])],
+        "hypothesis": [_card(claims=[Claim(text="a", citations=["1"])])] * 2,
+        "critic": [_verdict("need_more_evidence", ["missing"], "tau"), _verdict()]})
+    result = answer_question("P0?", tiny_kb, fake)
+    assert result.error is None and no_network
+    assert result.cited_pmids == ["1"]
+    assert "PMID:1" in result.answer and "91" not in result.answer

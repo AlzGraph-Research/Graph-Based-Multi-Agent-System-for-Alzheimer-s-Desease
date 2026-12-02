@@ -16,7 +16,7 @@ from alzgraph.agents.prompts import (ORCHESTRATOR_ANSWER, ORCHESTRATOR_GATE, ORC
                                      REFUSAL_TEXT)
 from alzgraph.agents.schemas import FinalAnswer, GateDecision, HypothesisCard, Plan
 from alzgraph.agents.tools import resolve_gene
-from alzgraph.agents.writers import _BRACKET, critique, write_card
+from alzgraph.agents.writers import critique, find_pmids, strip_unverified_pmids, write_card
 
 STOP_LINE = "(Stopped early: the per-question limit was reached.)"
 SORRY_TEXT = "Sorry, the language model could not be reached. Please try again."
@@ -26,7 +26,6 @@ MAX_REVISIONS = 2
 TOP_TARGETS = 3
 FETCH_K = 3
 RESULT_CHARS = 1500
-_PMID_MENTION = re.compile(r"\[?PMID:\s?(\d+)\]?")
 
 Kind = Literal["llm", "tool", "gate", "decision", "verdict", "error", "budget"]
 
@@ -345,11 +344,8 @@ def _build(ctx: _Ctx):
 
     def compose_node(state, upd):
         accepted = state.get("accepted") or []
-        extra = state.get("extra") or {}
+        # only PMIDs that accepted claims cite: the Critic checked exactly these abstracts
         allowed = {c for card in accepted for cl in card["claims"] for c in cl["citations"]}
-        for card in accepted:
-            allowed |= {str(p) for p in packet_for(kb, card["gene"],
-                                                   extra.get(card["gene"], ()))["pmids"]}
         tool_txt = "\n".join(f"- {r['tool']}({_truncate(r['args'], 200)}): "
                              f"{_truncate(r['result'])}" for r in state.get("tool_results") or [])
         user = (f"Question: {state['question']}\nLanguage: {state['language']}\n\n"
@@ -364,19 +360,9 @@ def _build(ctx: _Ctx):
         final = _llm(ctx, "compose", "final_answer", call)
         removed_pmids = [p for p in final.cited_pmids if p not in allowed]
         cited = [p for p in dict.fromkeys(final.cited_pmids) if p in allowed]
-        removed_text: list[str] = []
-
-        def strip_pmid(m):
-            if m.group(1) in allowed:
-                return m.group(0)
-            removed_text.append(m.group(0))
-            return ""
-        answer = _PMID_MENTION.sub(strip_pmid, final.answer)
-        removed_text += _BRACKET.findall(answer)
-        answer = _BRACKET.sub("", answer)
-        answer = re.sub(r"[ \t]{2,}", " ", answer).replace(" .", ".").strip()
+        answer, removed_text = strip_unverified_pmids(final.answer, allowed)
         if not cited:
-            cited = [p for p in dict.fromkeys(_PMID_MENTION.findall(answer)) if p in allowed]
+            cited = [p for p in find_pmids(answer) if p in allowed]
         if removed_pmids or removed_text:
             ctx.add("compose", "error", {"removed_pmids": removed_pmids,
                                          "removed_text": removed_text})

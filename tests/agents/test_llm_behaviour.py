@@ -101,9 +101,6 @@ def test_llm_end_to_end_cost(real_kb, llm):
     assert r.error is None
     assert budget.llm_calls <= 16
     assert len(r.cards) >= 1
-    allowed = {p for c in r.cards for p in packet_for(real_kb, c.gene)["pmids"]}
-    live = any(e.detail.get("tool") == "search_literature" for e in r.trace)
-    if live:
-        blob = json.dumps([e.detail for e in r.trace], default=str)
-        allowed |= {p for p in r.cited_pmids if p in blob}
+    # strict: only PMIDs cited by accepted cards' claims (live extras count only if cited there)
+    allowed = {p for c in r.cards for cl in c.claims for p in cl.citations}
     assert set(r.cited_pmids) <= allowed, set(r.cited_pmids) - allowed
