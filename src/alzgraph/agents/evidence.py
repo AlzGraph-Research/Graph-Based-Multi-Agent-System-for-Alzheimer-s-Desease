@@ -1,5 +1,6 @@
 """Evidence packets for the agents, and the one live-network tool (PubMed literature search)."""
 import logging
+import re
 
 from alzgraph.evidence.packets import build_packet
 from alzgraph.sources.pubmed import disease_part, esearch, eutils, parse_articles
@@ -27,8 +28,15 @@ def packet_for(kb, gene: str, extra_papers=()) -> dict:
     return packet
 
 
+def _clean(text) -> str:
+    return " ".join(re.sub(r'["()\[\]]', " ", text or "").split())
+
+
 def search_literature(gene: str, topic: str | None, disease_name: str, k: int = 5) -> list[dict]:
     """Live PubMed search; returns [] (and logs) on any failure."""
+    gene, topic = _clean(gene), _clean(topic)
+    if not gene:
+        return []
     term = f'"{gene}"[Title/Abstract] AND ({disease_part(disease_name)})'
     if topic:
         term += f" AND ({topic})"

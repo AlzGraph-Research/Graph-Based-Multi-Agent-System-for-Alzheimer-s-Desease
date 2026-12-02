@@ -6,7 +6,8 @@ from alzgraph.agents.prompts import CRITIC, HYPOTHESIS
 from alzgraph.agents.schemas import CriticVerdict, HypothesisCard
 
 _BRACKET = re.compile(r"\[(?!PMID:\d+\])[^\]]*\]")
-_SCORE = re.compile(r"string score|network score|\bdegree\b", re.IGNORECASE)
+_SCORE = re.compile(r"string score|network score|node degree|degree centrality|string degree|ppi degree",
+                    re.IGNORECASE)
 
 
 def _text_fields(card: HypothesisCard):
@@ -63,4 +64,7 @@ def critique(llm, budget, card, packet) -> CriticVerdict:
                           for c in cited if c in by_pmid)
     user = (f"Card:\n{card.model_dump_json(indent=1)}\n\nCited abstracts:\n{sources}")
     budget.charge_llm()
-    return llm.structured("critic", CRITIC, user, CriticVerdict)
+    verdict = llm.structured("critic", CRITIC, user, CriticVerdict)
+    if verdict.gene != card.gene:
+        verdict = verdict.model_copy(update={"gene": card.gene})
+    return verdict

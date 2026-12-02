@@ -56,11 +56,11 @@ def test_critique_short_circuits_without_llm(packet):
 
 
 def test_critique_calls_llm_when_clean(packet):
-    fake = FakeLLM({"critic": [CriticVerdict(gene="P0", verdict="accept", problems=[],
+    fake = FakeLLM({"critic": [CriticVerdict(gene="OTHER", verdict="accept", problems=[],
                                              literature_query=None)]})
     budget = Budget()
     v = critique(fake, budget, _card([Claim(text="a", citations=["2"])]), packet)
-    assert v.verdict == "accept" and budget.llm_calls == 1
+    assert v.verdict == "accept" and budget.llm_calls == 1 and v.gene == "P0"
     assert "abs2" in fake.calls[0][1]
 
 
@@ -79,3 +79,23 @@ def test_search_literature_live():
     papers = search_literature("SRC", None, "Alzheimer disease", k=2)
     assert len(papers) <= 2
     assert all(p["pmid"].isdigit() for p in papers)
+
+
+def test_degree_in_plain_prose_is_ok(packet):
+    card = _card([Claim(text="The degree of tau phosphorylation rises", citations=["1"])])
+    assert check_citations(card, packet) == []
+
+
+def test_search_literature_sanitises_query(monkeypatch):
+    from alzgraph.agents import evidence
+    terms = []
+
+    def fake(term, retmax=0, sort=None):
+        terms.append(term)
+        return {"idlist": []}
+
+    monkeypatch.setattr(evidence, "esearch", fake)
+    assert search_literature('S"RC', 'tau") OR ("cancer', "Alzheimer disease") == []
+    t = terms[0]
+    assert t.count("(") == t.count(")") and t.count('"') == 4
+    assert search_literature('"()"', None, "x") == [] and len(terms) == 1
