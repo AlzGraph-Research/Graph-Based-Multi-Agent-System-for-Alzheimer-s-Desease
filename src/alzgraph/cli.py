@@ -118,3 +118,7 @@ def main(argv=None):
     if not args.no_open and top_genes:
         webbrowser.open("file://" + str((html_path or png_path).resolve()))
     return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -77,10 +77,13 @@ The data pipeline is based on work by @Heroheru.
 
 ```bash
 python -m venv .venv
-.venv/Scripts/activate        # Windows; on Linux/macOS: source .venv/bin/activate
-pip install -e ".[dev]"
+.venv/Scripts/python -m pip install -e ".[dev]"
 cp .env.example .env          # then fill in the values
 ```
+
+Commands below use `.venv/Scripts/python` so no activation is needed (on macOS/Linux use
+`.venv/bin/python`). To activate instead: `source .venv/Scripts/activate` (Git Bash),
+`.venv\Scripts\Activate.ps1` (PowerShell) or `source .venv/bin/activate` (macOS/Linux).
 
 `LLM_API_KEY` and `LLM_MODEL` are only needed for the hypothesis texts
 (`LLM_BASE_URL` is optional and defaults to OpenAI).
@@ -88,18 +91,55 @@ cp .env.example .env          # then fill in the values
 ## Build the data (Mode 1)
 
 ```bash
-python -m alzgraph alzheimer --auto
+.venv/Scripts/python -m alzgraph alzheimer --auto
 ```
 
 This downloads and ranks everything and takes about 15-25 minutes the first time. Raw data
 is cached under `data/cache/`; the report, `graph.png` and `graph.html` go to `reports/`.
 Useful flags: `--disease-id MONDO_0004975`, `--refresh`, `--skip-llm`, `--no-open`.
 
+## Data snapshot
+
+A frozen, checksummed copy of the Alzheimer data (graph, rankings, evaluation, PubMed
+evidence and the four raw source files) so the app can run without re-downloading anything.
+It is a single zip with a `manifest.json` holding the SHA-256 of every file.
+
+- Frozen on: 2026-12-02
+- Release tag: `data-alzheimer-2026-12-02` (asset `snapshot-MONDO_0004975-2026-12-02.zip`)
+
+Create it from the local cache:
+
+```bash
+.venv/Scripts/python -m alzgraph.snapshot export --disease-id MONDO_0004975 --out dist
+```
+
+Load it (read-only, nothing is extracted to disk; a bad checksum raises `SnapshotError`):
+
+```python
+from pathlib import Path
+from alzgraph.snapshot import load_snapshot
+
+snap = load_snapshot(Path("dist/snapshot-MONDO_0004975-2026-12-02.zip"))
+snap.manifest["counts"]       # nodes, edges, seeds, pathways
+snap.graph                    # networkx graph
+snap.analysis["top_genes"]    # ranked candidate genes
+```
+
+The same file can be downloaded from the release `data-alzheimer-2026-12-02`.
+
+Sources and licences:
+
+- Open Targets: CC0
+- STRING: CC BY 4.0
+- Reactome: CC0 / CC BY 4.0
+- PubMed abstracts: copyright of their publishers; included for research use
+
 ## Tests
 
 ```bash
-pytest                    # fast tests
-pytest -m regression      # needs the Alzheimer cache in data/cache/
+.venv/Scripts/python -m pytest -m "not regression"   # fast run
+.venv/Scripts/python -m pytest                       # everything; regression tests skip
+                                                     # if data/cache/MONDO_0004975 is missing
 ```
 
 ## Contributing
