@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -97,7 +98,11 @@ def _read_entry(z, name):
     if info.file_size > MAX_ENTRY_BYTES:
         raise SnapshotError(f"{name} is too large ({info.file_size} bytes, "
                             f"limit {MAX_ENTRY_BYTES})")
-    return z.read(name)
+    try:
+        return z.read(name)
+    except (RuntimeError, NotImplementedError, zlib.error, EOFError,
+            zipfile.BadZipFile, zipfile.LargeZipFile) as e:
+        raise SnapshotError(f"{name} cannot be read from the zip: {type(e).__name__}") from None
 
 
 def load_snapshot(path):

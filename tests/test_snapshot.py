@@ -112,3 +112,16 @@ def test_load_snapshot_entry_too_large(tiny_work, tmp_path, monkeypatch):
     monkeypatch.setattr(snapshot, "MAX_ENTRY_BYTES", 10)
     with pytest.raises(SnapshotError, match="too large"):
         load_snapshot(z)
+
+
+def test_load_snapshot_corrupt_deflate_body(tiny_work, tmp_path):
+    z = export_snapshot(tiny_work, tmp_path / "out")
+    with zipfile.ZipFile(z) as zf:
+        info = zf.getinfo("graph.json")
+        offset = info.header_offset + 30 + len(info.filename) + len(info.extra)
+    raw = bytearray(z.read_bytes())
+    for i in range(offset, offset + 16):
+        raw[i] = 0xFF
+    z.write_bytes(bytes(raw))
+    with pytest.raises(SnapshotError):
+        load_snapshot(z)
