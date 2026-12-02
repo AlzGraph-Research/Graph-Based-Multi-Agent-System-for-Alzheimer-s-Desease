@@ -90,3 +90,8 @@ def step_opentargets(efo_id, work, refresh):
     write_json(path, out)
     log(f"      fetched {len(rows)} of {out['total_associations']} genes")
     return out
+
+
+def disease_name(efo_id):
+    return ot_gql("query n($id: String!) { disease(efoId: $id) { name } }",
+                  {"id": efo_id})["disease"]["name"]
