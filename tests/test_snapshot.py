@@ -77,3 +77,38 @@ def test_load_rejects_missing_file(tiny_work, tmp_path):
             zf.writestr(n, b)
     with pytest.raises(SnapshotError, match="graph.json"):
         load_snapshot(z)
+
+
+def _zip_with(path, items):
+    with zipfile.ZipFile(path, "w") as z:
+        for n, b in items.items():
+            z.writestr(n, b)
+    return path
+
+
+def test_load_snapshot_not_a_zip(tmp_path):
+    p = tmp_path / "x.zip"
+    p.write_text("hello")
+    with pytest.raises(SnapshotError):
+        load_snapshot(p)
+
+
+def test_load_snapshot_bad_json_manifest(tmp_path):
+    p = _zip_with(tmp_path / "x.zip", {"manifest.json": b"{not json"})
+    with pytest.raises(SnapshotError):
+        load_snapshot(p)
+
+
+def test_load_snapshot_manifest_without_files(tmp_path):
+    from alzgraph.snapshot import FORMAT
+    p = _zip_with(tmp_path / "x.zip", {"manifest.json": json.dumps({"format": FORMAT}).encode()})
+    with pytest.raises(SnapshotError):
+        load_snapshot(p)
+
+
+def test_load_snapshot_entry_too_large(tiny_work, tmp_path, monkeypatch):
+    from alzgraph import snapshot
+    z = export_snapshot(tiny_work, tmp_path / "out")
+    monkeypatch.setattr(snapshot, "MAX_ENTRY_BYTES", 10)
+    with pytest.raises(SnapshotError, match="too large"):
+        load_snapshot(z)
