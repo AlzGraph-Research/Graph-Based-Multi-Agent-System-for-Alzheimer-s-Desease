@@ -19,6 +19,7 @@ from alzgraph.agents.tools import resolve_gene
 from alzgraph.agents.writers import critique, find_pmids, strip_unverified_pmids, write_card
 
 STOP_LINE = "(Stopped early: the per-question limit was reached.)"
+IN_SILICO_LINE = "These are in-silico hypotheses from a knowledge graph, not clinical findings."
 SORRY_TEXT = "Sorry, the language model could not be reached. Please try again."
 INTERNAL_ERROR_TEXT = "Sorry, something went wrong while answering. Please try again."
 MAX_QUESTION_CHARS = 2000
@@ -96,6 +97,14 @@ class _TaggedLLM:
             raise
 
 
+_KEY = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
+
+
+def _err_text(e: BaseException) -> str:
+    """Class name plus at most 120 characters of the message, with key-like tokens masked."""
+    return f"{type(e).__name__}: {_KEY.sub('sk-***', str(e))[:120]}"
+
+
 def _failure_text(e: BaseException) -> str:
     return SORRY_TEXT if is_llm_failure(e) else INTERNAL_ERROR_TEXT
 
@@ -160,6 +169,8 @@ def _summary(result: dict) -> dict:
                 "genes": [c["gene"] if isinstance(c, dict) else c
                           for c in result["candidates"][:10]],
                 "empty_reason": result.get("empty_reason")}
+    if "role" in result and "gene" in result:  # explain_gene
+        return {"gene": result["gene"], "role": result["role"], "rank": result.get("rank")}
     if "pathways" in result:
         return {"n_pathways": len(result["pathways"])}
     if "paths" in result:
@@ -183,8 +194,9 @@ def _build(ctx: _Ctx):
                 ctx.add(name, "budget", {"message": str(e)})
                 upd["stop"] = "budget"
             except Exception as e:  # noqa: BLE001 - any failure ends the run gracefully
-                ctx.add(name, "error", {"error": f"{type(e).__name__}: {str(e)[:200]}"})
-                upd.update(stop="error", error=str(e)[:200], error_step=name,
+                err = _err_text(e)
+                ctx.add(name, "error", {"error": err})
+                upd.update(stop="error", error=err, error_step=name,
                            error_kind="llm" if is_llm_failure(e) else "internal")
             return upd
         return node
@@ -218,7 +230,7 @@ def _build(ctx: _Ctx):
                     res = tools_mod.TOOLS[step["tool"]](kb, **args)
             except Exception as e:  # noqa: BLE001 - a broken tool step is skipped
                 ctx.add("run_tools", "error", {"tool": step["tool"], "args": args,
-                                               "error": str(e)[:200]}, t0)
+                                               "error": _err_text(e)}, t0)
                 continue
             ctx.add("run_tools", "tool", {"tool": step["tool"], "args": args,
                                           "result": _summary(res)}, t0)
@@ -387,7 +399,8 @@ def _build(ctx: _Ctx):
         upd: dict = {}
         if state.get("stop") == "budget":
             lines = _card_lines(state.get("accepted") or [])
-            upd["answer"] = f"{lines}\n\n{STOP_LINE}" if lines else STOP_LINE
+            tail = f"{IN_SILICO_LINE}\n{STOP_LINE}"
+            upd["answer"] = f"{lines}\n\n{tail}" if lines else tail
             upd["cited_pmids"] = []
         elif state.get("stop") == "error":
             upd["answer"] = SORRY_TEXT if state.get("error_kind") == "llm" else INTERNAL_ERROR_TEXT
@@ -474,9 +487,10 @@ def answer_question(question: str, kb: KnowledgeBase, llm: LLM,
     try:
         state = _build(ctx).invoke(init, {"recursion_limit": 50})
     except Exception as e:  # noqa: BLE001 - last-resort guard around the graph itself
-        ctx.add("finish", "error", {"error": f"{type(e).__name__}: {str(e)[:200]}"})
+        err = _err_text(e)
+        ctx.add("finish", "error", {"error": err})
         return AgentResult(answer=_failure_text(e), language="English", cards=[], trace=ctx.trace,
-                           cited_pmids=[], stopped_by_budget=False, error=str(e)[:200])
+                           cited_pmids=[], stopped_by_budget=False, error=err)
     return AgentResult(answer=state.get("answer") or "",
                        language=state.get("language") or "English",
                        cards=[HypothesisCard(**c) for c in state.get("accepted") or []],

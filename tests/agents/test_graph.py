@@ -205,13 +205,13 @@ def test_budget_stop_keeps_accepted_cards(tiny_kb, gates_pass):
     result = answer_question("Which genes?", tiny_kb, fake, Budget(max_llm_calls=5))
     assert result.stopped_by_budget is True
     assert [c.gene for c in result.cards] == ["P3"]
-    assert result.answer == f"P3: why X\n\n{STOP_LINE}"
+    assert result.answer == f"P3: why X\n\n{graph_mod.IN_SILICO_LINE}\n{STOP_LINE}"
 
 
 def test_llm_error_becomes_answer(tiny_kb):
     fake = FakeLLM({"orchestrator": [RuntimeError("rate limit")]})
     result = answer_question("Which genes?", tiny_kb, fake)
-    assert result.error == "rate limit"
+    assert result.error == "RuntimeError: rate limit"
     assert result.answer == SORRY_TEXT
     assert any(ev.kind == "error" and ev.step == "plan" for ev in result.trace)
     assert result.trace[-1].step == "finish" and result.language == "English"
@@ -384,3 +384,33 @@ def test_fetch_more_literature_decision(tiny_kb, monkeypatch, no_network):
     assert sorted(no_network) == [(g, None, graph_mod.FETCH_K) for g in TOP3]
     assert all("extra abstract" in u for r, u in fake.calls if r == "hypothesis")
     assert len(result.cards) == 3
+
+
+def test_budget_stop_has_in_silico_line(tiny_kb, gates_pass):
+    fake = FakeLLM({"orchestrator": [_plan(), _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Which genes?", tiny_kb, fake, Budget(max_llm_calls=3))
+    assert result.stopped_by_budget
+    assert result.answer.endswith(f"{graph_mod.IN_SILICO_LINE}\n{STOP_LINE}")
+    assert graph_mod.IN_SILICO_LINE == ("These are in-silico hypotheses from a knowledge graph, "
+                                        "not clinical findings.")
+
+
+def test_error_text_is_short_and_redacted(tiny_kb):
+    key = "sk-proj-ABCdef_123-456789"
+    fake = FakeLLM({"orchestrator": [RuntimeError(f"bad key {key} " + "x" * 300)]})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    assert result.answer == SORRY_TEXT
+    assert result.error.startswith("RuntimeError: bad key sk-*** ")
+    assert len(result.error) <= len("RuntimeError: ") + 120
+    blob = json.dumps([ev.detail for ev in result.trace]) + result.error
+    assert "ABCdef" not in blob
+    errs = [ev.detail["error"] for ev in result.trace if ev.kind == "error"]
+    assert errs == [result.error]
+
+
+def test_summary_for_explain_gene(tiny_kb):
+    res = tools_mod.explain_gene(tiny_kb, "P0")
+    s = graph_mod._summary(res)
+    assert s["gene"] == "P0" and s["role"] == res["role"] and s["rank"] == res["rank"]
+    assert "n_pathways" not in s
