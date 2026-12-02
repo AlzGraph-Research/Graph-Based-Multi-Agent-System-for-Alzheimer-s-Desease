@@ -240,6 +240,7 @@ deployment."
 - One question runs at a time; others get "Another question is being answered."
 - Each question is capped at 16 LLM calls and 20 tool calls. The $5 hard limit in OpenAI is
   the final safety net.
+- Pick `APP_DAILY_LIMIT` so that (monthly budget ÷ 30 ÷ cost per question) ≥ daily limit; at about $0.03 per question a $5 budget supports about 5 questions/day sustained, or 100/day for under two days.
 
 ## Tests
 
