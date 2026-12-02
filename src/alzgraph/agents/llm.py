@@ -1,0 +1,69 @@
+"""LLM client (OpenAI structured outputs), per-question budget, and the LLM protocol."""
+import os
+from dataclasses import dataclass
+from typing import Literal, Protocol, TypeVar
+
+from pydantic import BaseModel
+
+T = TypeVar("T", bound=BaseModel)
+Role = Literal["orchestrator", "hypothesis", "critic"]
+
+
+class BudgetExceeded(Exception):
+    pass
+
+
+@dataclass
+class Budget:
+    max_llm_calls: int = 16
+    max_tool_calls: int = 20
+    llm_calls: int = 0
+    tool_calls: int = 0
+
+    def charge_llm(self) -> None:
+        if self.llm_calls >= self.max_llm_calls:
+            raise BudgetExceeded(f"LLM call limit {self.max_llm_calls} reached")
+        self.llm_calls += 1
+
+    def charge_tool(self) -> None:
+        if self.tool_calls >= self.max_tool_calls:
+            raise BudgetExceeded(f"tool call limit {self.max_tool_calls} reached")
+        self.tool_calls += 1
+
+
+class LLM(Protocol):
+    def structured(self, role: Role, system: str, user: str, schema: type[T]) -> T: ...
+
+
+def _require(name: str) -> str:
+    value = os.environ.get(name)
+    if not value:
+        raise RuntimeError(f"missing required environment variable {name}")
+    return value
+
+
+class OpenAILLM:
+    """Does not charge the budget; callers charge before calling."""
+
+    def __init__(self, client=None):
+        api_key = _require("LLM_API_KEY")
+        self.model = _require("LLM_MODEL")
+        self.orchestrator_model = os.environ.get("ORCHESTRATOR_MODEL") or self.model
+        if client is None:
+            from openai import OpenAI
+            client = OpenAI(api_key=api_key, base_url=os.environ.get("LLM_BASE_URL") or None)
+        self.client = client
+
+    def structured(self, role: Role, system: str, user: str, schema: type[T]) -> T:
+        model = self.orchestrator_model if role == "orchestrator" else self.model
+        parse = getattr(getattr(self.client.chat, "completions", None), "parse", None)
+        if parse is None:
+            parse = self.client.beta.chat.completions.parse
+        resp = parse(model=model, temperature=0,
+                     messages=[{"role": "system", "content": system},
+                               {"role": "user", "content": user}],
+                     response_format=schema)
+        message = resp.choices[0].message
+        if message.parsed is None:
+            raise RuntimeError(f"model refused: {message.refusal}")
+        return message.parsed
