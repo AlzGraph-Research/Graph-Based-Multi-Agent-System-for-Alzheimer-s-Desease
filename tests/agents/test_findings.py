@@ -66,3 +66,14 @@ def test_cli_findings_requires_yes(tiny_work, tmp_path, capsys):
     assert rc == 1
     assert not out.exists()
     assert "--yes" in capsys.readouterr().out
+
+
+def test_run_findings_calls_on_entry_per_question(tiny_kb, monkeypatch):
+    res = AgentResult(answer="a", language="English", cards=[], trace=[], cited_pmids=[],
+                      stopped_by_budget=False, error=None)
+    monkeypatch.setattr(F, "answer_question", lambda q, kb, llm, budget=None: res)
+    qs = F.default_questions(tiny_kb, top_n=0)[:3]
+    seen = []
+    F.run_findings(tiny_kb, object(), qs, snapshot_name="s.zip", snapshot_sha256="0" * 64,
+                   model="m", commit="abc", now="t", on_entry=lambda d: seen.append(len(d["entries"])))
+    assert seen == [1, 2, 3]

@@ -83,12 +83,18 @@ def _findings(args) -> int:
         print(f"error: {e}", file=sys.stderr)
         return 2
 
-    doc = run_findings(kb, llm, questions, snapshot_name=path.name, snapshot_sha256=sha,
-                       model=os.environ.get("LLM_MODEL", ""), commit=_commit(),
-                       now=datetime.now(timezone.utc).isoformat())
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, indent=2, ensure_ascii=False), encoding="utf-8")
+    part = out.with_name(out.name + ".part")
+
+    def _save(d):
+        part.write_text(json.dumps(d, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    doc = run_findings(kb, llm, questions, snapshot_name=path.name, snapshot_sha256=sha,
+                       model=os.environ.get("LLM_MODEL", ""), commit=_commit(),
+                       now=datetime.now(timezone.utc).isoformat(), on_entry=_save)
+    _save(doc)
+    os.replace(part, out)
     n_cards = sum(len(e["cards"]) for e in doc["entries"])
     print(f"wrote {len(doc['entries'])} entries, {n_cards} accepted cards to {out}")
     return 0

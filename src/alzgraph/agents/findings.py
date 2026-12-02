@@ -77,14 +77,18 @@ def default_questions(kb, top_n: int = 10) -> list[dict]:
 
 
 def run_findings(kb, llm, questions, *, snapshot_name: str, snapshot_sha256: str, model: str,
-                 commit: str, now: str) -> dict:
+                 commit: str, now: str, on_entry=None) -> dict:
+    """Run every question; `on_entry(doc)` is called with the partial document after each one."""
     entries = []
+    doc = {"format": FINDINGS_FORMAT, "disease_id": kb.disease_id, "snapshot": snapshot_name,
+           "snapshot_sha256": snapshot_sha256, "model": model, "created_at": now,
+           "commit": commit, "entries": entries}
     for item in questions:
         result = answer_question(item["question"], kb, llm, budget=Budget())
         entries.append({**item, **result_to_dict(result)})
-    return {"format": FINDINGS_FORMAT, "disease_id": kb.disease_id, "snapshot": snapshot_name,
-            "snapshot_sha256": snapshot_sha256, "model": model, "created_at": now,
-            "commit": commit, "entries": entries}
+        if on_entry is not None:
+            on_entry(doc)
+    return doc
 
 
 def load_findings(path) -> Findings:
