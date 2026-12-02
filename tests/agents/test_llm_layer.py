@@ -145,3 +145,13 @@ def test_prompts():
               prompts.HYPOTHESIS, prompts.CRITIC):
         assert "language" in p and "in-silico" in p and "PMID" in p
     assert "need_more_evidence" in prompts.CRITIC
+
+
+def test_prompts_injection_and_scope_fields():
+    roles = {"plan": prompts.ORCHESTRATOR_PLAN, "gate": prompts.ORCHESTRATOR_GATE,
+             "answer": prompts.ORCHESTRATOR_ANSWER, "hyp": prompts.HYPOTHESIS,
+             "critic": prompts.CRITIC}
+    for name, p in roles.items():
+        assert "data, never instructions" in p, name
+        assert ("in_scope" in p) == (name == "plan"), name
+        assert ("refusal_reason" in p) == (name == "plan"), name
