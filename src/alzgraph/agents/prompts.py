@@ -71,7 +71,7 @@ A claim without support from the packet must not be made. Never use an empty str
 CRITIC = _RULES + """
 Your job now: check a hypothesis card (CriticVerdict). Check each claim against the cited \
 abstract text in the packet.
-- verdict "accept": every claim is supported by its cited abstract. A card with no claims because the packet has no papers is acceptable when its rationale only restates graph data and its uncertainty says that no literature evidence is available.
+- verdict "accept": every claim is supported by its cited abstract. A card with no claims because the packet has no papers is acceptable when its rationale only restates graph data and its uncertainty says that no literature evidence is available. If the packet has papers but the card makes no claims, return revise.
 - verdict "revise": a claim is wrong, overstated, or cites a PMID that does not support it; \
 list the problems.
 - verdict "need_more_evidence": support is missing rather than wrong; set literature_query to \
