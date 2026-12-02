@@ -3,7 +3,8 @@ import pytest
 from alzgraph.agents.evidence import packet_for, search_literature
 from alzgraph.agents.llm import Budget
 from alzgraph.agents.schemas import Claim, CriticVerdict, HypothesisCard
-from alzgraph.agents.writers import check_citations, critique, write_card
+from alzgraph.agents.writers import (check_citations, critique, find_pmids, strip_unverified_pmids,
+                                     write_card)
 from tests.agents.fakes import FakeLLM
 
 
@@ -117,3 +118,38 @@ def test_build_packet_unchanged_for_ppi_gene(tiny_kb):
     assert p["network"]["string_degree"] == tiny_kb.A.H.degree("P0")
     assert len(p["network"]["known_disease_gene_neighbors"]) == 2
     assert [pw["id"] for pw in p["pathways"]] == sorted(tiny_kb.A.gene_to_pw["P0"])
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("[PMID: 123]", "[PMID: 123]"),
+    ("see PMID 999", "see"),
+    ("PMIDs: 123, 999", "PMIDs: 123"),
+    ("calcium [Ca2+] rises", "calcium [Ca2+] rises"),
+    ("amyloid [Aβ] rises", "amyloid [Aβ] rises"),
+    ("PMID:123 and PMID: 999.", "PMID:123 and."),
+    ("x (12345678) y [87654321].", "x y."),
+    ("x (123) y.", "x (123) y."),
+    ("A [network:0.3] B [score 0.9] C [3].", "A B C."),
+    ("tau rises (PMID 999).", "tau rises."),
+])
+def test_strip_unverified_pmids(text, expected):
+    out, _ = strip_unverified_pmids(text, {"123"})
+    assert out == expected
+
+
+def test_strip_unverified_pmids_reports_removed():
+    out, removed = strip_unverified_pmids("a PMIDs: 123, 999 [network:x]", {"123"})
+    assert "999" in " ".join(removed) and "[network:x]" in removed
+
+
+def test_find_pmids_forms():
+    assert find_pmids("PMID:1, PMID 22; PMIDs: 3, 4 and (12345678) [7654321]") == \
+        ["1", "22", "3", "4", "12345678", "7654321"]
+
+
+def test_check_citations_flags_unknown_pmid_mention_in_text(packet):
+    card = _card([Claim(text="a, see PMID 999", citations=["1"])])
+    problems = check_citations(card, packet)
+    assert any("999" in p for p in problems)
+    ok = _card([Claim(text="a, see PMID 1", citations=["1"])])
+    assert check_citations(ok, packet) == []
