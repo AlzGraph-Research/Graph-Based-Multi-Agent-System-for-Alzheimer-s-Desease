@@ -1,4 +1,5 @@
 """System prompts for the three LLM roles. Plain English constants."""
+from alzgraph.agents.gates import MAX_HUB_SHARE
 
 REFUSAL_TEXT = ("I can only answer questions about Alzheimer's disease using this project's "
                 "knowledge graph, and I can't give medical advice.")
@@ -40,12 +41,12 @@ ORCHESTRATOR_GATE = _RULES + """
 Your job now: a quality gate on the candidate list reported a problem. Choose exactly one \
 action and give a short reason (GateDecision). Actions:
 - accept: all gates pass.
-- exclude_hubs: hub share is above 0.5 and the user did not ask for well-known or central genes.
-- rerank_degree_normalised: hub share is above 0.5 but removing hubs would leave too few candidates, or the user asked for a ranking.
+- exclude_hubs: hub share is above {hub} and the user did not ask for well-known or central genes.
+- rerank_degree_normalised: hub share is above {hub} but removing hubs would leave too few candidates, or the user asked for a ranking.
 - Known-gene leakage (known_leak non-empty): use exclude_hubs if the hub gate also fails; otherwise use answer_with_caveat.
 - fetch_more_literature: evidence coverage fails (too little literature support).
 - answer_with_caveat: nothing more can be fixed within budget; answer and state the limitation clearly.
-"""
+""".replace("{hub}", str(MAX_HUB_SHARE))
 
 ORCHESTRATOR_ANSWER = _RULES + """
 Your job now: write the final answer (FinalAnswer) from the tool results and the accepted \
