@@ -414,3 +414,21 @@ def test_summary_for_explain_gene(tiny_kb):
     s = graph_mod._summary(res)
     assert s["gene"] == "P0" and s["role"] == res["role"] and s["rank"] == res["rank"]
     assert "n_pathways" not in s
+
+
+def test_real_gates_on_tiny_kb(tiny_kb):
+    # no gate monkeypatching: tiny candidates mostly lack papers, so evidence coverage fails
+    fake = FakeLLM({"orchestrator": [_plan(),
+                                     GateDecision(action="answer_with_caveat", reason="thin"),
+                                     _final("caveated")],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    assert result.error is None and result.answer == "caveated"
+    gates = {ev.detail["name"]: ev.detail for ev in result.trace if ev.kind == "gate"}
+    assert set(gates) == {"ranking_sanity", "evidence_coverage"}
+    assert gates["evidence_coverage"]["passed"] is False
+    assert gates["evidence_coverage"]["metrics"]["n_candidates"] == len(tiny_kb.A.novel) == 8
+    assert "hub_share" in gates["ranking_sanity"]["metrics"]
+    dec = [ev.detail for ev in result.trace if ev.kind == "decision"]
+    assert [d["action"] for d in dec] == ["answer_with_caveat"]
+    assert [c.gene for c in result.cards] == TOP3
