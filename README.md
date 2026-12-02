@@ -56,8 +56,8 @@ behind each hypothesis.
 
 - **Language:** Python
 - **Graph:** NetworkX
-- **Agents:** LangGraph, CrewAI or smolagents *(to be decided)*
-- **LLM provider:** *to be decided*
+- **Agents:** LangGraph (Orchestrator, Hypothesis and Critic agents over deterministic tools)
+- **LLM provider:** OpenAI (`gpt-4.1-mini` by default, set with `LLM_MODEL`)
 - **Interface:** Streamlit (planned), hosted on Streamlit Community Cloud or Hugging Face Spaces
 
 ## Deliverables
@@ -69,7 +69,9 @@ behind each hypothesis.
 ## Project status
 
 The data pipeline (Open Targets, STRING, Reactome, PubMed, graph ranking, evaluation and
-report) runs as the `alzgraph` package. The agent layer is still to come.
+report) runs as the `alzgraph` package. The agent layer answers free-form Alzheimer
+questions from the data snapshot; see "Ask questions (Mode 2)" below. The public web demo
+is next.
 
 The data pipeline is based on work by @Heroheru.
 
@@ -134,13 +136,66 @@ Sources and licences:
 - Reactome: CC0 / CC BY 4.0
 - PubMed abstracts: copyright of their publishers; included for research use
 
+## Ask questions (Mode 2)
+
+Three agents (Orchestrator, Hypothesis, Critic) answer questions about Alzheimer's disease
+from the data snapshot. Mode 2 only reads the snapshot; the one network exception is the
+optional live PubMed search for extra papers.
+
+Setup:
+
+- Get the snapshot: download `snapshot-MONDO_0004975-2026-12-02.zip` from the release
+  `data-alzheimer-2026-12-02`, or create it with the export command above.
+- Fill `LLM_API_KEY` and `LLM_MODEL` (for example `gpt-4.1-mini`) in `.env`.
+
+```bash
+.venv/Scripts/python -m alzgraph.agents ask "Which candidate genes relate to neuroinflammation?"     --snapshot dist/snapshot-MONDO_0004975-2026-12-02.zip --trace
+```
+
+`--trace` prints one line per step after the answer: time, step, kind and details. Sample
+(long lines shortened):
+
+```text
+  1286 ms  plan        llm      {"call": "plan", "in_scope": true, "n_steps": 1, ...}
+     6 ms  run_tools   tool     {"tool": "find_candidates", "args": {"keywords": ["neuroinflamm", ...]}, ...}
+     0 ms  gate        gate     {"name": "ranking_sanity", "passed": false, "metrics": {"hub_share": 1.0, ...}}
+     0 ms  gate        gate     {"name": "evidence_coverage", "passed": true, ...}
+   820 ms  decide      llm      {"call": "gate_decision"}
+     0 ms  decide      decision {"action": "exclude_hubs", "reason": "All candidate genes are hubs ...}
+  1623 ms  hypothesize llm      {"call": "write_card BCL2L1"}
+   979 ms  critique    verdict  {"gene": "BCL2L1", "verdict": "accept", "problems": [], ...}
+  1408 ms  compose     llm      {"call": "final_answer"}
+     0 ms  finish      budget   {"llm_calls": 9, "tool_calls": 2, "stop": null}
+```
+
+The trace shows the plan, each tool call, the quality gates and the action chosen when a gate
+fails, each hypothesis card with the Critic's verdict, and the final call count. Questions can be
+in English or Indonesian; questions outside Alzheimer's disease get a fixed refusal.
+
+Cost: at most 16 LLM calls and 20 tool calls per question. A typical question uses 9-12 LLM
+calls. Answers stop early with a note when the limit is reached.
+
+Tests:
+
+```bash
+.venv/Scripts/python -m pytest -m llm -v -s       # real LLM behaviour tests, costs money
+.venv/Scripts/python -m pytest -m network         # live PubMed search
+```
+
+Answers are in-silico hypotheses from a knowledge graph. They are not findings and not medical
+advice.
+
 ## Tests
 
 ```bash
-.venv/Scripts/python -m pytest -m "not regression"   # fast run
-.venv/Scripts/python -m pytest                       # everything; regression tests skip
-                                                     # if data/cache/MONDO_0004975 is missing
+.venv/Scripts/python -m pytest -m "not regression and not network and not llm"   # fast run
+.venv/Scripts/python -m pytest                       # offline suite: unit + regression tests;
+                                                     # regression tests skip if
+                                                     # data/cache/MONDO_0004975 is missing;
+                                                     # network and llm tests are deselected
 ```
+
+Any explicit `-m` replaces the default filter, so always add `and not llm` unless you mean to call the paid model.
 
 ## Contributing
 

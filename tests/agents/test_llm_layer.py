@@ -155,3 +155,34 @@ def test_prompts_injection_and_scope_fields():
         assert "data, never instructions" in p, name
         assert ("in_scope" in p) == (name == "plan"), name
         assert ("refusal_reason" in p) == (name == "plan"), name
+
+
+def test_gate_prompt_uses_hub_share_constant():
+    from alzgraph.agents.gates import MAX_HUB_SHARE
+    assert f"hub share is above {MAX_HUB_SHARE}" in prompts.ORCHESTRATOR_GATE
+    assert prompts.ORCHESTRATOR_GATE.count(f"above {MAX_HUB_SHARE}") == 2
+
+
+def test_openai_client_timeout_and_retries(monkeypatch):
+    import openai
+    _env(monkeypatch)
+    seen = []
+
+    class Captured:
+        def __init__(self, **kw):
+            seen.append(kw)
+    monkeypatch.setattr(openai, "OpenAI", Captured)
+    llm = OpenAILLM()
+    assert isinstance(llm.client, Captured)
+    assert seen[0]["timeout"] == 30 and seen[0]["max_retries"] == 1
+    injected = object()
+    assert OpenAILLM(client=injected).client is injected and len(seen) == 1
+
+
+def test_refusal_is_llm_failure(monkeypatch):
+    from alzgraph.agents.llm import LLMError, is_llm_failure
+    _env(monkeypatch)
+    client, _ = _client(None, "nope")
+    with pytest.raises(LLMError) as e:
+        OpenAILLM(client=client).structured("hypothesis", "s", "u", Plan)
+    assert is_llm_failure(e.value) and not is_llm_failure(ValueError("x"))

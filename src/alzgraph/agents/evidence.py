@@ -19,11 +19,14 @@ def packet_for(kb, gene: str, extra_papers=()) -> dict:
         seen.add(pmid)
         papers.append({**p, "pmid": pmid, "year": p.get("year"), "title": p.get("title"),
                        "abstract": p.get("abstract")})
-    A = kb.A
-    score = A.gs[A.best_gene].get(gene, 0.0)
-    n_total = kb.G.nodes[gene].get("n_gene_total") or 0
-    packet = build_packet(kb.G, A.H, gene, {gene: score}, A.gene_to_pw, A.top_pw, A.seeds,
-                          papers, n_total)
+    A, G = kb.A, kb.G
+    if gene in A.H:
+        score, gene_to_pw = {gene: A.gs[A.best_gene].get(gene, 0.0)}, A.gene_to_pw
+    else:  # in the graph but not in the PPI network: no score, pathways straight from G
+        score = {}
+        gene_to_pw = {gene: {n for n in G[gene] if G.nodes[n].get("node_type") == "pathway"}}
+    n_total = G.nodes[gene].get("n_gene_total") or 0
+    packet = build_packet(G, A.H, gene, score, gene_to_pw, A.top_pw, A.seeds, papers, n_total)
     packet["pmids"] = [p["pmid"] for p in papers]
     return packet
 

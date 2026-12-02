@@ -7,10 +7,22 @@ from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
 Role = Literal["orchestrator", "hypothesis", "critic"]
+CLIENT_TIMEOUT_S = 30
+CLIENT_MAX_RETRIES = 1
 
 
 class BudgetExceeded(Exception):
     pass
+
+
+class LLMError(RuntimeError):
+    """The language model could not give a usable answer (for example a refusal)."""
+
+
+def is_llm_failure(e: BaseException) -> bool:
+    """True for errors that come from the language model rather than from our own code."""
+    return (isinstance(e, LLMError) or bool(getattr(e, "llm_failure", False))
+            or type(e).__module__.split(".")[0] == "openai")
 
 
 @dataclass
@@ -51,7 +63,8 @@ class OpenAILLM:
         self.orchestrator_model = os.environ.get("ORCHESTRATOR_MODEL") or self.model
         if client is None:
             from openai import OpenAI
-            client = OpenAI(api_key=api_key, base_url=os.environ.get("LLM_BASE_URL") or None)
+            client = OpenAI(api_key=api_key, base_url=os.environ.get("LLM_BASE_URL") or None,
+                            timeout=CLIENT_TIMEOUT_S, max_retries=CLIENT_MAX_RETRIES)
         self.client = client
 
     def structured(self, role: Role, system: str, user: str, schema: type[T]) -> T:
@@ -65,5 +78,5 @@ class OpenAILLM:
                      response_format=schema)
         message = resp.choices[0].message
         if message.parsed is None:
-            raise RuntimeError(f"model refused: {message.refusal}")
+            raise LLMError(f"model refused: {message.refusal}")
         return message.parsed

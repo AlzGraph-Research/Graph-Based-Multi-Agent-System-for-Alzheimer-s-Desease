@@ -11,21 +11,25 @@ from alzgraph.agents import tools as tools_mod
 from alzgraph.agents.evidence import packet_for, search_literature
 from alzgraph.agents.gates import apply_action, evidence_coverage, ranking_sanity
 from alzgraph.agents.kb import KnowledgeBase
-from alzgraph.agents.llm import LLM, Budget, BudgetExceeded
+from alzgraph.agents.llm import LLM, Budget, BudgetExceeded, is_llm_failure
 from alzgraph.agents.prompts import (ORCHESTRATOR_ANSWER, ORCHESTRATOR_GATE, ORCHESTRATOR_PLAN,
                                      REFUSAL_TEXT)
 from alzgraph.agents.schemas import FinalAnswer, GateDecision, HypothesisCard, Plan
 from alzgraph.agents.tools import resolve_gene
-from alzgraph.agents.writers import _BRACKET, critique, write_card
+from alzgraph.agents.writers import critique, find_pmids, strip_unverified_pmids, write_card
 
 STOP_LINE = "(Stopped early: the per-question limit was reached.)"
+IN_SILICO_LINE = "These are in-silico hypotheses from a knowledge graph, not clinical findings."
 SORRY_TEXT = "Sorry, the language model could not be reached. Please try again."
+INTERNAL_ERROR_TEXT = "Sorry, something went wrong while answering. Please try again."
+MAX_QUESTION_CHARS = 2000
+EMPTY_QUESTION_TEXT = "Please type a question."
+LONG_QUESTION_TEXT = f"Please ask a shorter question (at most {MAX_QUESTION_CHARS} characters)."
 MAX_STEPS = 4
 MAX_REVISIONS = 2
 TOP_TARGETS = 3
 FETCH_K = 3
 RESULT_CHARS = 1500
-_PMID_MENTION = re.compile(r"\[?PMID:\s?(\d+)\]?")
 
 Kind = Literal["llm", "tool", "gate", "decision", "verdict", "error", "budget"]
 
@@ -73,6 +77,36 @@ class State(TypedDict, total=False):
     stop: str | None
     error: str | None
     error_step: str | None
+    error_kind: str | None
+
+
+class _TaggedLLM:
+    """Wraps the LLM so any exception raised by a model call is marked as an LLM failure."""
+
+    def __init__(self, llm: LLM):
+        self._llm = llm
+
+    def structured(self, role, system, user, schema):
+        try:
+            return self._llm.structured(role, system, user, schema)
+        except Exception as e:
+            try:
+                e.llm_failure = True
+            except AttributeError:
+                pass
+            raise
+
+
+_KEY = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
+
+
+def _err_text(e: BaseException) -> str:
+    """Class name plus at most 120 characters of the message, with key-like tokens masked."""
+    return f"{type(e).__name__}: {_KEY.sub('sk-***', str(e))[:120]}"
+
+
+def _failure_text(e: BaseException) -> str:
+    return SORRY_TEXT if is_llm_failure(e) else INTERNAL_ERROR_TEXT
 
 
 @dataclass
@@ -135,6 +169,8 @@ def _summary(result: dict) -> dict:
                 "genes": [c["gene"] if isinstance(c, dict) else c
                           for c in result["candidates"][:10]],
                 "empty_reason": result.get("empty_reason")}
+    if "role" in result and "gene" in result:  # explain_gene
+        return {"gene": result["gene"], "role": result["role"], "rank": result.get("rank")}
     if "pathways" in result:
         return {"n_pathways": len(result["pathways"])}
     if "paths" in result:
@@ -158,8 +194,10 @@ def _build(ctx: _Ctx):
                 ctx.add(name, "budget", {"message": str(e)})
                 upd["stop"] = "budget"
             except Exception as e:  # noqa: BLE001 - any failure ends the run gracefully
-                ctx.add(name, "error", {"error": f"{type(e).__name__}: {str(e)[:200]}"})
-                upd.update(stop="error", error=str(e)[:200], error_step=name)
+                err = _err_text(e)
+                ctx.add(name, "error", {"error": err})
+                upd.update(stop="error", error=err, error_step=name,
+                           error_kind="llm" if is_llm_failure(e) else "internal")
             return upd
         return node
 
@@ -192,7 +230,7 @@ def _build(ctx: _Ctx):
                     res = tools_mod.TOOLS[step["tool"]](kb, **args)
             except Exception as e:  # noqa: BLE001 - a broken tool step is skipped
                 ctx.add("run_tools", "error", {"tool": step["tool"], "args": args,
-                                               "error": str(e)[:200]}, t0)
+                                               "error": _err_text(e)}, t0)
                 continue
             ctx.add("run_tools", "tool", {"tool": step["tool"], "args": args,
                                           "result": _summary(res)}, t0)
@@ -250,6 +288,9 @@ def _build(ctx: _Ctx):
                 ctx.add("hypothesize", "error", {"dropped_gene": name})
             elif g not in targets:
                 targets.append(g)
+        for g in targets[TOP_TARGETS:]:
+            ctx.add("hypothesize", "error", {"dropped_gene": g, "reason": "limit"})
+        targets = targets[:TOP_TARGETS]
         if not targets and state.get("candidates"):
             targets = [c["gene"] for c in state["candidates"]["candidates"]
                        if c["gene"] in kb.G][:TOP_TARGETS]
@@ -266,14 +307,21 @@ def _build(ctx: _Ctx):
             feedback.update({g: [] for g in targets})
             if not targets:
                 ctx.add("hypothesize", "error", {"note": "no gene targets"})
-            if state.get("fetch_more"):
-                for g in targets:
-                    budget.charge_tool()
-                    t0 = time.perf_counter()
-                    papers = search_literature(g, None, kb.disease_name, k=FETCH_K)
-                    extra.setdefault(g, []).extend(papers)
-                    ctx.add("hypothesize", "tool", {"tool": "search_literature", "gene": g,
-                                                    "n_papers": len(papers)}, t0)
+            for g in targets:
+                # fetch live papers once per target: when the gate decision asked for more
+                # literature, or when the target has no papers before its first card
+                if state.get("fetch_more"):
+                    reason = "fetch_more_literature"
+                elif not packet_for(kb, g, extra.get(g, ()))["pmids"]:
+                    reason = "no_papers"
+                else:
+                    continue
+                budget.charge_tool()
+                t0 = time.perf_counter()
+                papers = search_literature(g, None, kb.disease_name, k=FETCH_K)
+                extra.setdefault(g, []).extend(papers)
+                ctx.add("hypothesize", "tool", {"tool": "search_literature", "gene": g,
+                                                "reason": reason, "n_papers": len(papers)}, t0)
         for g in list(feedback):
             fb = feedback[g]
             packet = packet_for(kb, g, extra.get(g, ()))
@@ -321,17 +369,16 @@ def _build(ctx: _Ctx):
 
     def compose_node(state, upd):
         accepted = state.get("accepted") or []
-        extra = state.get("extra") or {}
+        # only PMIDs that accepted claims cite: the Critic checked exactly these abstracts
         allowed = {c for card in accepted for cl in card["claims"] for c in cl["citations"]}
-        for card in accepted:
-            allowed |= {str(p) for p in packet_for(kb, card["gene"],
-                                                   extra.get(card["gene"], ()))["pmids"]}
         tool_txt = "\n".join(f"- {r['tool']}({_truncate(r['args'], 200)}): "
                              f"{_truncate(r['result'])}" for r in state.get("tool_results") or [])
         user = (f"Question: {state['question']}\nLanguage: {state['language']}\n\n"
                 f"Tool results:\n{tool_txt or '(none)'}\n\n")
         if state.get("decision") and state["decision"].get("action"):
             user += f"Gate decision: {json.dumps(state['decision'], ensure_ascii=False)}\n\n"
+            after = (state.get("candidates") or {}).get("candidates") or []
+            user += f"Candidates after gate decision:\n{_truncate(after, 3000)}\n\n"
         user += f"Accepted hypothesis cards:\n{json.dumps(accepted, ensure_ascii=False, indent=1)}"
 
         def call():
@@ -340,19 +387,9 @@ def _build(ctx: _Ctx):
         final = _llm(ctx, "compose", "final_answer", call)
         removed_pmids = [p for p in final.cited_pmids if p not in allowed]
         cited = [p for p in dict.fromkeys(final.cited_pmids) if p in allowed]
-        removed_text: list[str] = []
-
-        def strip_pmid(m):
-            if m.group(1) in allowed:
-                return m.group(0)
-            removed_text.append(m.group(0))
-            return ""
-        answer = _PMID_MENTION.sub(strip_pmid, final.answer)
-        removed_text += _BRACKET.findall(answer)
-        answer = _BRACKET.sub("", answer)
-        answer = re.sub(r"[ \t]{2,}", " ", answer).replace(" .", ".").strip()
+        answer, removed_text = strip_unverified_pmids(final.answer, allowed)
         if not cited:
-            cited = [p for p in dict.fromkeys(_PMID_MENTION.findall(answer)) if p in allowed]
+            cited = [p for p in find_pmids(answer) if p in allowed]
         if removed_pmids or removed_text:
             ctx.add("compose", "error", {"removed_pmids": removed_pmids,
                                          "removed_text": removed_text})
@@ -362,10 +399,11 @@ def _build(ctx: _Ctx):
         upd: dict = {}
         if state.get("stop") == "budget":
             lines = _card_lines(state.get("accepted") or [])
-            upd["answer"] = f"{lines}\n\n{STOP_LINE}" if lines else STOP_LINE
+            tail = f"{IN_SILICO_LINE}\n{STOP_LINE}"
+            upd["answer"] = f"{lines}\n\n{tail}" if lines else tail
             upd["cited_pmids"] = []
         elif state.get("stop") == "error":
-            upd["answer"] = SORRY_TEXT
+            upd["answer"] = SORRY_TEXT if state.get("error_kind") == "llm" else INTERNAL_ERROR_TEXT
             upd["cited_pmids"] = []
         ctx.add("finish", "budget", {"llm_calls": budget.llm_calls,
                                      "tool_calls": budget.tool_calls,
@@ -432,19 +470,27 @@ def _build(ctx: _Ctx):
 def answer_question(question: str, kb: KnowledgeBase, llm: LLM,
                     budget: Budget | None = None) -> AgentResult:
     """Answer one question. Never raises for LLM, budget or tool errors."""
-    ctx = _Ctx(kb=kb, llm=llm, budget=budget if budget is not None else Budget())
+    ctx = _Ctx(kb=kb, llm=_TaggedLLM(llm), budget=budget if budget is not None else Budget())
+    q = (question or "").strip()
+    if not q or len(q) > MAX_QUESTION_CHARS:
+        reason = "empty" if not q else "too_long"
+        ctx.add("guard", "error", {"reason": reason, "chars": len(q)})
+        return AgentResult(answer=EMPTY_QUESTION_TEXT if not q else LONG_QUESTION_TEXT,
+                           language="English", cards=[], trace=ctx.trace, cited_pmids=[],
+                           stopped_by_budget=False, error=None)
     init: State = {"question": question, "plan": None, "language": "English",
                    "refused": False, "tool_results": [], "candidates": None, "keywords": None,
                    "gate_reports": [], "gates_passed": False, "decision": None, "fetch_more": False,
                    "targets": None, "extra": {}, "feedback": {}, "drafts": {}, "rounds": {},
                    "accepted": [], "answer": None, "cited_pmids": [], "stop": None,
-                   "error": None, "error_step": None}
+                   "error": None, "error_step": None, "error_kind": None}
     try:
         state = _build(ctx).invoke(init, {"recursion_limit": 50})
     except Exception as e:  # noqa: BLE001 - last-resort guard around the graph itself
-        ctx.add("finish", "error", {"error": f"{type(e).__name__}: {str(e)[:200]}"})
-        return AgentResult(answer=SORRY_TEXT, language="English", cards=[], trace=ctx.trace,
-                           cited_pmids=[], stopped_by_budget=False, error=str(e)[:200])
+        err = _err_text(e)
+        ctx.add("finish", "error", {"error": err})
+        return AgentResult(answer=_failure_text(e), language="English", cards=[], trace=ctx.trace,
+                           cited_pmids=[], stopped_by_budget=False, error=err)
     return AgentResult(answer=state.get("answer") or "",
                        language=state.get("language") or "English",
                        cards=[HypothesisCard(**c) for c in state.get("accepted") or []],

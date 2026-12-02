@@ -1,4 +1,5 @@
 """System prompts for the three LLM roles. Plain English constants."""
+from alzgraph.agents.gates import MAX_HUB_SHARE
 
 REFUSAL_TEXT = ("I can only answer questions about Alzheimer's disease using this project's "
                 "knowledge graph, and I can't give medical advice.")
@@ -28,7 +29,7 @@ Guidance:
 - For topic questions, give 4-8 keyword synonyms or substrings that would appear in Reactome \
 pathway names, for example for neuroinflammation: inflammat, interleukin, TNF, NF-kappa, \
 complement, microglia.
-- Fill `focus_genes` when the question is about specific genes; otherwise leave it empty.
+- Fill `focus_genes` when the question is about specific genes (at most 3 focus_genes); otherwise leave it empty.
 - Keep plans to at most 4 steps.
 - Use pathway_info only when the user gives a Reactome ID (R-HSA-...).
 - Set exclude_hubs false unless the user asks to avoid hubs or well-known genes.
@@ -40,12 +41,12 @@ ORCHESTRATOR_GATE = _RULES + """
 Your job now: a quality gate on the candidate list reported a problem. Choose exactly one \
 action and give a short reason (GateDecision). Actions:
 - accept: all gates pass.
-- exclude_hubs: hub share is above 0.5 and the user did not ask for well-known or central genes.
-- rerank_degree_normalised: hub share is above 0.5 but removing hubs would leave too few candidates, or the user asked for a ranking.
+- exclude_hubs: hub share is above {hub} and the user did not ask for well-known or central genes.
+- rerank_degree_normalised: hub share is above {hub} but removing hubs would leave too few candidates, or the user asked for a ranking.
 - Known-gene leakage (known_leak non-empty): use exclude_hubs if the hub gate also fails; otherwise use answer_with_caveat.
 - fetch_more_literature: evidence coverage fails (too little literature support).
 - answer_with_caveat: nothing more can be fixed within budget; answer and state the limitation clearly.
-"""
+""".replace("{hub}", str(MAX_HUB_SHARE))
 
 ORCHESTRATOR_ANSWER = _RULES + """
 Your job now: write the final answer (FinalAnswer) from the tool results and the accepted \
@@ -64,14 +65,14 @@ pathways).
 - rationale: a short mechanistic explanation of why the gene may be relevant.
 - graph_evidence: short statements taken from the packet (scores, interactions, pathways).
 - claims: each claim has text and citations (bare-digit PMIDs from the packet that support it). \
-A claim without support from the packet must not be made.
+A claim without support from the packet must not be made. Never use an empty string or a placeholder as a citation. If the packet's "pmids" list is empty, return claims as an empty list and say in uncertainty that no literature evidence is available; base the rationale and graph_evidence on the graph data only.
 - uncertainty: what is not known or weakly supported.
 """
 
 CRITIC = _RULES + """
 Your job now: check a hypothesis card (CriticVerdict). Check each claim against the cited \
 abstract text in the packet.
-- verdict "accept": every claim is supported by its cited abstract.
+- verdict "accept": every claim is supported by its cited abstract. A card with no claims because the packet has no papers is acceptable when its rationale only restates graph data and its uncertainty says that no literature evidence is available. If the packet has papers but the card makes no claims, return revise.
 - verdict "revise": a claim is wrong, overstated, or cites a PMID that does not support it; \
 list the problems.
 - verdict "need_more_evidence": support is missing rather than wrong; set literature_query to \
