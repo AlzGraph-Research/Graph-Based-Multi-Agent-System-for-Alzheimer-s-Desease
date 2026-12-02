@@ -2,6 +2,7 @@
 import argparse
 import json
 import sys
+import zipfile
 
 from alzgraph.agents.graph import answer_question
 from alzgraph.agents.kb import load_kb
@@ -22,6 +23,10 @@ def main(argv=None) -> int:
     try:
         kb = load_kb(args.snapshot)
         llm = OpenAILLM()
+    except zipfile.BadZipFile as e:
+        print(f"error: the snapshot is not a valid zip file ({e}). Download or export it again.",
+              file=sys.stderr)
+        return 2
     except (FileNotFoundError, SnapshotError, RuntimeError) as e:
         print(f"error: {e}", file=sys.stderr)
         return 2

@@ -432,3 +432,12 @@ def test_real_gates_on_tiny_kb(tiny_kb):
     dec = [ev.detail for ev in result.trace if ev.kind == "decision"]
     assert [d["action"] for d in dec] == ["answer_with_caveat"]
     assert [c.gene for c in result.cards] == TOP3
+
+
+def test_cli_corrupt_snapshot_exits_2(monkeypatch, capsys, tmp_path):
+    bad = tmp_path / "bad.zip"
+    bad.write_bytes(b"not a zip file")
+    code = run_mod.main(["ask", "q", "--snapshot", str(bad)])
+    assert code == 2
+    err = capsys.readouterr().err
+    assert "not a valid zip" in err and "Traceback" not in err
