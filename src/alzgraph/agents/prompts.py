@@ -28,7 +28,7 @@ Guidance:
 - For topic questions, give 4-8 keyword synonyms or substrings that would appear in Reactome \
 pathway names, for example for neuroinflammation: inflammat, interleukin, TNF, NF-kappa, \
 complement, microglia.
-- Fill `focus_genes` when the question is about specific genes; otherwise leave it empty.
+- Fill `focus_genes` when the question is about specific genes (at most 3 focus_genes); otherwise leave it empty.
 - Keep plans to at most 4 steps.
 - Use pathway_info only when the user gives a Reactome ID (R-HSA-...).
 - Set exclude_hubs false unless the user asks to avoid hubs or well-known genes.

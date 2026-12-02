@@ -290,3 +290,97 @@ def test_compose_allows_only_claim_cited_pmids(tiny_kb, gates_pass, no_network):
     assert result.error is None and no_network
     assert result.cited_pmids == ["1"]
     assert "PMID:1" in result.answer and "91" not in result.answer
+
+
+@pytest.mark.parametrize("question, expected", [
+    ("", graph_mod.EMPTY_QUESTION_TEXT),
+    ("   \n\t", graph_mod.EMPTY_QUESTION_TEXT),
+    ("x" * (graph_mod.MAX_QUESTION_CHARS + 1), graph_mod.LONG_QUESTION_TEXT),
+])
+def test_question_guard_makes_no_llm_calls(tiny_kb, question, expected):
+    fake = FakeLLM({})
+    budget = Budget()
+    result = answer_question(question, tiny_kb, fake, budget)
+    assert result.answer == expected
+    assert fake.calls == [] and budget.llm_calls == 0
+    assert result.trace and result.trace[0].step == "guard"
+    assert graph_mod.LONG_QUESTION_TEXT == \
+        "Please ask a shorter question (at most 2000 characters)."
+    assert graph_mod.EMPTY_QUESTION_TEXT == "Please type a question."
+
+
+def test_question_at_limit_is_answered(tiny_kb):
+    fake = FakeLLM({"orchestrator": [_plan(in_scope=False)]})
+    result = answer_question("x" * graph_mod.MAX_QUESTION_CHARS, tiny_kb, fake)
+    assert result.answer == REFUSAL_TEXT and len(fake.calls) == 1
+
+
+def test_focus_genes_capped(tiny_kb, gates_pass):
+    focus = ["P0", "P1", "P2", "P3", "P4"]
+    fake = FakeLLM({"orchestrator": [_plan(steps=[], focus=focus), _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Five genes?", tiny_kb, fake)
+    assert result.error is None
+    assert [c.gene for c in result.cards] == ["P0", "P1", "P2"]
+    dropped = [ev.detail for ev in result.trace if ev.detail.get("reason") == "limit"]
+    assert dropped == [{"dropped_gene": "P3", "reason": "limit"},
+                       {"dropped_gene": "P4", "reason": "limit"}]
+    from alzgraph.agents.prompts import ORCHESTRATOR_PLAN
+    assert "at most 3 focus_genes" in ORCHESTRATOR_PLAN
+
+
+def test_compose_sees_candidates_after_decision(tiny_kb, monkeypatch):
+    monkeypatch.setattr(graph_mod, "ranking_sanity",
+                        lambda kb, c: GateReport("ranking_sanity", False, {}, [], "bad"))
+    monkeypatch.setattr(graph_mod, "evidence_coverage", _pass("evidence_coverage"))
+    fake = FakeLLM({"orchestrator": [_plan(), GateDecision(action="exclude_hubs", reason="hubs"),
+                                     _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    assert result.error is None
+    compose_user = [u for r, u in fake.calls if r == "orchestrator"][-1]
+    assert "Candidates after gate decision" in compose_user
+    after = [ev for ev in result.trace if ev.kind == "decision"][0].detail["candidates"]
+    section = compose_user.split("Candidates after gate decision")[1]
+    assert all(g in section for g in after)
+
+
+def test_no_paper_target_fetches_literature_once(tiny_kb, gates_pass, no_network):
+    # P3, P4, P5 have no evidence papers in the tiny fixture
+    fake = FakeLLM({"orchestrator": [_plan(), _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    budget = Budget()
+    result = answer_question("Which genes?", tiny_kb, fake, budget)
+    assert result.error is None
+    assert sorted(no_network) == [(g, None, graph_mod.FETCH_K) for g in TOP3]
+    assert budget.tool_calls == 1 + 3
+    hyp = [u for r, u in fake.calls if r == "hypothesis"]
+    assert all("extra abstract" in u for u in hyp)
+    fetches = [ev.detail for ev in result.trace
+               if ev.kind == "tool" and ev.detail.get("tool") == "search_literature"]
+    assert len(fetches) == 3 and all(f["reason"] == "no_papers" for f in fetches)
+
+
+def test_target_with_papers_does_not_fetch(tiny_kb, gates_pass, no_network):
+    fake = FakeLLM({"orchestrator": [_plan(steps=[], focus=["P0"]), _final()],
+                    "hypothesis": [_card()], "critic": [_verdict()]})
+    result = answer_question("P0?", tiny_kb, fake)
+    assert result.error is None and no_network == []
+
+
+def test_fetch_more_literature_decision(tiny_kb, monkeypatch, no_network):
+    monkeypatch.setattr(graph_mod, "ranking_sanity", _pass("ranking_sanity"))
+    monkeypatch.setattr(graph_mod, "evidence_coverage",
+                        lambda kb, c: GateReport("evidence_coverage", False, {}, [], "thin"))
+    fake = FakeLLM({"orchestrator": [_plan(),
+                                     GateDecision(action="fetch_more_literature", reason="thin"),
+                                     _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    assert result.error is None
+    dec = [ev for ev in result.trace if ev.kind == "decision"]
+    assert dec[0].detail["action"] == "fetch_more_literature"
+    # one fetch per target from the decision, none repeated by the no-paper fetch
+    assert sorted(no_network) == [(g, None, graph_mod.FETCH_K) for g in TOP3]
+    assert all("extra abstract" in u for r, u in fake.calls if r == "hypothesis")
+    assert len(result.cards) == 3

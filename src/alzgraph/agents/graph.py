@@ -21,6 +21,9 @@ from alzgraph.agents.writers import critique, find_pmids, strip_unverified_pmids
 STOP_LINE = "(Stopped early: the per-question limit was reached.)"
 SORRY_TEXT = "Sorry, the language model could not be reached. Please try again."
 INTERNAL_ERROR_TEXT = "Sorry, something went wrong while answering. Please try again."
+MAX_QUESTION_CHARS = 2000
+EMPTY_QUESTION_TEXT = "Please type a question."
+LONG_QUESTION_TEXT = f"Please ask a shorter question (at most {MAX_QUESTION_CHARS} characters)."
 MAX_STEPS = 4
 MAX_REVISIONS = 2
 TOP_TARGETS = 3
@@ -273,6 +276,9 @@ def _build(ctx: _Ctx):
                 ctx.add("hypothesize", "error", {"dropped_gene": name})
             elif g not in targets:
                 targets.append(g)
+        for g in targets[TOP_TARGETS:]:
+            ctx.add("hypothesize", "error", {"dropped_gene": g, "reason": "limit"})
+        targets = targets[:TOP_TARGETS]
         if not targets and state.get("candidates"):
             targets = [c["gene"] for c in state["candidates"]["candidates"]
                        if c["gene"] in kb.G][:TOP_TARGETS]
@@ -289,14 +295,21 @@ def _build(ctx: _Ctx):
             feedback.update({g: [] for g in targets})
             if not targets:
                 ctx.add("hypothesize", "error", {"note": "no gene targets"})
-            if state.get("fetch_more"):
-                for g in targets:
-                    budget.charge_tool()
-                    t0 = time.perf_counter()
-                    papers = search_literature(g, None, kb.disease_name, k=FETCH_K)
-                    extra.setdefault(g, []).extend(papers)
-                    ctx.add("hypothesize", "tool", {"tool": "search_literature", "gene": g,
-                                                    "n_papers": len(papers)}, t0)
+            for g in targets:
+                # fetch live papers once per target: when the gate decision asked for more
+                # literature, or when the target has no papers before its first card
+                if state.get("fetch_more"):
+                    reason = "fetch_more_literature"
+                elif not packet_for(kb, g, extra.get(g, ()))["pmids"]:
+                    reason = "no_papers"
+                else:
+                    continue
+                budget.charge_tool()
+                t0 = time.perf_counter()
+                papers = search_literature(g, None, kb.disease_name, k=FETCH_K)
+                extra.setdefault(g, []).extend(papers)
+                ctx.add("hypothesize", "tool", {"tool": "search_literature", "gene": g,
+                                                "reason": reason, "n_papers": len(papers)}, t0)
         for g in list(feedback):
             fb = feedback[g]
             packet = packet_for(kb, g, extra.get(g, ()))
@@ -352,6 +365,8 @@ def _build(ctx: _Ctx):
                 f"Tool results:\n{tool_txt or '(none)'}\n\n")
         if state.get("decision") and state["decision"].get("action"):
             user += f"Gate decision: {json.dumps(state['decision'], ensure_ascii=False)}\n\n"
+            after = (state.get("candidates") or {}).get("candidates") or []
+            user += f"Candidates after gate decision:\n{_truncate(after, 3000)}\n\n"
         user += f"Accepted hypothesis cards:\n{json.dumps(accepted, ensure_ascii=False, indent=1)}"
 
         def call():
@@ -443,6 +458,13 @@ def answer_question(question: str, kb: KnowledgeBase, llm: LLM,
                     budget: Budget | None = None) -> AgentResult:
     """Answer one question. Never raises for LLM, budget or tool errors."""
     ctx = _Ctx(kb=kb, llm=_TaggedLLM(llm), budget=budget if budget is not None else Budget())
+    q = (question or "").strip()
+    if not q or len(q) > MAX_QUESTION_CHARS:
+        reason = "empty" if not q else "too_long"
+        ctx.add("guard", "error", {"reason": reason, "chars": len(q)})
+        return AgentResult(answer=EMPTY_QUESTION_TEXT if not q else LONG_QUESTION_TEXT,
+                           language="English", cards=[], trace=ctx.trace, cited_pmids=[],
+                           stopped_by_budget=False, error=None)
     init: State = {"question": question, "plan": None, "language": "English",
                    "refused": False, "tool_results": [], "candidates": None, "keywords": None,
                    "gate_reports": [], "gates_passed": False, "decision": None, "fetch_more": False,
