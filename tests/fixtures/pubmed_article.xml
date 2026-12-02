@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<PubmedArticleSet>
+  <PubmedArticle>
+    <MedlineCitation>
+      <PMID>123</PMID>
+      <Article>
+        <Journal>
+          <JournalIssue><PubDate><MedlineDate>2019 Jan-Feb</MedlineDate></PubDate></JournalIssue>
+          <Title>Journal of Test Neurology</Title>
+        </Journal>
+        <ArticleTitle>Tau and α-synuclein</ArticleTitle>
+        <Abstract>
+          <AbstractText>A</AbstractText>
+          <AbstractText>B</AbstractText>
+        </Abstract>
+      </Article>
+    </MedlineCitation>
+  </PubmedArticle>
+</PubmedArticleSet>
