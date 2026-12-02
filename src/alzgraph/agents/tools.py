@@ -12,10 +12,14 @@ def resolve_gene(kb: KnowledgeBase, name: str) -> str | None:
     key = (name or "").strip().upper()
     if not key:
         return None
-    for n, d in kb.G.nodes(data=True):
-        if d.get("node_type") == "gene" and str(n).upper() == key:
-            return n
-    return None
+    index = kb.G.graph.get("_gene_index")
+    if index is None:
+        index = {}
+        for n, d in kb.G.nodes(data=True):
+            if d.get("node_type") == "gene":
+                index.setdefault(str(n).upper(), n)
+        kb.G.graph["_gene_index"] = index
+    return index.get(key)
 
 
 def _clean_keywords(keywords) -> list[str]:

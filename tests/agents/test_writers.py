@@ -153,3 +153,18 @@ def test_check_citations_flags_unknown_pmid_mention_in_text(packet):
     assert any("999" in p for p in problems)
     ok = _card([Claim(text="a, see PMID 1", citations=["1"])])
     assert check_citations(ok, packet) == []
+
+
+def test_find_pmids_and_is_not_a_separator():
+    text = "PMID 12345678 and 2 other studies"
+    assert find_pmids(text) == ["12345678"]
+    assert "and 2 other studies" in strip_unverified_pmids(text, {"12345678"})[0]
+
+
+def test_find_pmids_comma_list_still_works():
+    assert find_pmids("PMIDs: 1234567, 7654321; 1111111") == ["1234567", "7654321", "1111111"]
+
+
+def test_empty_bracket_tidy():
+    assert strip_unverified_pmids("Shown (see ) here.", set())[0] == "Shown here."
+    assert "f()" in strip_unverified_pmids("call f() now", set())[0]

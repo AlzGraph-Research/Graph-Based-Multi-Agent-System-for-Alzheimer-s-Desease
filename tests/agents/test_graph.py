@@ -441,3 +441,34 @@ def test_cli_corrupt_snapshot_exits_2(monkeypatch, capsys, tmp_path):
     assert code == 2
     err = capsys.readouterr().err
     assert "not a valid zip" in err and "Traceback" not in err
+
+
+def test_decide_error_is_redacted(tiny_kb, monkeypatch):
+    monkeypatch.setattr(graph_mod, "ranking_sanity",
+                        lambda kb, c: GateReport("ranking_sanity", False, {}, [], "bad"))
+    monkeypatch.setattr(graph_mod, "evidence_coverage", _pass("evidence_coverage"))
+    monkeypatch.setattr(graph_mod, "apply_action",
+                        lambda kb, action, prev, kw: {"error": "sk-abcdefghijk " + "x" * 300})
+    fake = FakeLLM({"orchestrator": [_plan(),
+                                     GateDecision(action="exclude_hubs", reason="hubs"),
+                                     _final()],
+                    "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
+    result = answer_question("Which genes?", tiny_kb, fake)
+    errs = [ev.detail["error"] for ev in result.trace
+            if ev.step == "decide" and ev.kind == "error"]
+    assert len(errs) == 1
+    assert "sk-***" in errs[0] and "abcdefghijk" not in errs[0] and len(errs[0]) <= 120
+
+
+def test_focus_genes_skip_gate_decision(tiny_kb, monkeypatch):
+    monkeypatch.setattr(graph_mod, "ranking_sanity",
+                        lambda kb, c: GateReport("ranking_sanity", False, {}, [], "bad"))
+    monkeypatch.setattr(graph_mod, "evidence_coverage",
+                        lambda kb, c: GateReport("evidence_coverage", False, {}, [], "thin"))
+    fake = FakeLLM({"orchestrator": [_plan(focus=["S0"]), _final()],
+                    "hypothesis": [_card()], "critic": [_verdict()]})
+    result = answer_question("Tell me about S0", tiny_kb, fake)
+    assert result.error is None
+    steps = _first_steps(result.trace)
+    assert "gate" in steps and "decide" not in steps
+    assert [r for r, _ in fake.calls].count("orchestrator") == 2

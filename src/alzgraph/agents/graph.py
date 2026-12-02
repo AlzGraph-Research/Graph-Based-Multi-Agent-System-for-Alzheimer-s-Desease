@@ -100,9 +100,13 @@ class _TaggedLLM:
 _KEY = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
 
 
+def _redact(s: str) -> str:
+    return _KEY.sub("sk-***", s)[:120]
+
+
 def _err_text(e: BaseException) -> str:
     """Class name plus at most 120 characters of the message, with key-like tokens masked."""
-    return f"{type(e).__name__}: {_KEY.sub('sk-***', str(e))[:120]}"
+    return f"{type(e).__name__}: {_redact(str(e))}"
 
 
 def _failure_text(e: BaseException) -> str:
@@ -268,7 +272,7 @@ def _build(ctx: _Ctx):
             budget.charge_tool()
             new = apply_action(kb, dec.action, prev, state.get("keywords"))
             if "error" in new:
-                ctx.add("decide", "error", {"action": dec.action, "error": str(new["error"])[:200]})
+                ctx.add("decide", "error", {"action": dec.action, "error": _redact(str(new["error"]))})
                 new = prev
         else:
             new = apply_action(kb, dec.action, prev, state.get("keywords"))
@@ -427,6 +431,8 @@ def _build(ctx: _Ctx):
         if stopped(state):
             return "finish"
         if state.get("gates_passed") or state.get("decision"):
+            return "hypothesize"
+        if state["plan"]["focus_genes"]:
             return "hypothesize"
         return "decide"
 
