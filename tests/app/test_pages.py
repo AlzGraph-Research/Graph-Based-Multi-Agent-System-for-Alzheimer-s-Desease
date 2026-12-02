@@ -1,4 +1,5 @@
 """Smoke tests for the Streamlit pages (AppTest, tiny snapshot, no LLM)."""
+import json
 from pathlib import Path
 
 import pytest
@@ -82,3 +83,32 @@ def test_bad_snapshot_shows_error(app_env, tmp_path, monkeypatch):
     at = _open("overview", check_title=False)
     assert not at.exception
     assert len(at.error) >= 1
+
+
+HOSTILE = "<script>x</script> [c](http://evil.com) http://evil.com"
+
+
+def test_candidates_page_neutralises_hostile_evidence(tiny_work, tmp_path, monkeypatch):
+    ev = tiny_work / "pubmed_evidence.json"
+    d = json.loads(ev.read_text(encoding="utf-8"))
+    paper = d["P0"]["papers"][0]
+    paper["title"] = HOSTILE
+    paper["abstract"] = HOSTILE
+    ev.write_text(json.dumps(d), encoding="utf-8")
+    snap = export_snapshot(tiny_work, tmp_path / "snap")
+    monkeypatch.setenv("ALZGRAPH_SNAPSHOT", str(snap))
+    monkeypatch.setenv("ALZGRAPH_FINDINGS", str(FINDINGS))
+    streamlit.cache_resource.clear()
+    streamlit.cache_data.clear()
+    at = _open("candidates")
+    at.selectbox[-1].select("P0").run()
+    assert not at.exception
+    values = [m.value for m in at.markdown]
+    assert any("evil" in v for v in values)
+    for v in values:
+        assert "](http://evil.com)" not in v
+        assert "http://evil.com" not in v
+        assert r"http\:\/\/evil" not in v
+        assert "<script>" not in v
+    streamlit.cache_resource.clear()
+    streamlit.cache_data.clear()

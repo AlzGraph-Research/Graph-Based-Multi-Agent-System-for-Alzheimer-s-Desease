@@ -13,10 +13,19 @@ from alzgraph.app.render import (
 
 
 def test_md_escape_examples():
-    assert md_escape("[x](http://e.vil)") == r"\[x\]\(http\:\/\/e\.vil\)"
+    assert md_escape("[x](http://e.vil)") == r"\[x\]\(http" + "⁠" + r"\:\/\/e\.vil\)"
     assert md_escape("<script>") == r"\<script\>"
     assert md_escape("a_b*c$") == r"a\_b\*c\$"
     assert md_escape(None) == ""
+
+
+def test_md_escape_breaks_autolinks():
+    wj = "⁠"
+    a = md_escape("see http://x.y and HTTPS://x.y")
+    assert "http" + wj + r"\:" in a and "HTTPS" + wj + r"\:" in a
+    assert r"http\:" not in a.lower()
+    assert "www" + wj + r"\." in md_escape("www.x.y")
+    assert wj + r"\@" in md_escape("mail a@b.cd")
 
 
 def test_link_builders_reject_bad_ids():

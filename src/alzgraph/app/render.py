@@ -12,13 +12,21 @@ _PUNCT = frozenset(string.punctuation)
 _PMID_RE = re.compile(r"\d{1,9}")
 _REACTOME_RE = re.compile(r"R-HSA-\d+")
 _ENSG_RE = re.compile(r"ENSG\d{11}")
+_WJ = "\u2060"
+_AUTOLINK_SCHEME_RE = re.compile(r"(https?)(?=\\:)", re.IGNORECASE)
+_AUTOLINK_WWW_RE = re.compile(r"(www)(?=\\\.)", re.IGNORECASE)
 
 
 def md_escape(text) -> str:
     """Backslash-escape every ASCII punctuation character; None becomes ''."""
     if text is None:
         return ""
-    return "".join("\\" + c if c in _PUNCT else c for c in str(text))
+    out = "".join("\\" + c if c in _PUNCT else c for c in str(text))
+    # Streamlit's GFM autolink-literal pass runs after backslash escapes are removed, so break
+    # the http(s)://, www. and e-mail patterns with a word joiner.
+    out = _AUTOLINK_SCHEME_RE.sub(lambda m: m.group(1) + _WJ, out)
+    out = _AUTOLINK_WWW_RE.sub(lambda m: m.group(1) + _WJ, out)
+    return out.replace("\\@", _WJ + "\\@")
 
 
 def pubmed_url(pmid) -> str | None:
