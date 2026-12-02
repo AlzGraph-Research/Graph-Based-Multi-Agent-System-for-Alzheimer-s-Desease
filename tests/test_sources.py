@@ -35,3 +35,16 @@ def test_cached_steps_do_not_hit_network(alz_cache, monkeypatch):
     rc = step_reactome(st, work, False)
     pm = step_pubmed(ot, st, work, False)
     assert [d["source"] for d in (ot, st, rc, pm)] == ["opentargets", "string", "reactome", "pubmed"]
+
+
+def test_fetch_evidence_uses_cache(tmp_path, monkeypatch):
+    from alzgraph.io import write_json
+    from alzgraph.sources.pubmed import fetch_evidence
+    cached = {"P0": {"total_papers": 1, "papers": [{"pmid": "1", "title": "t", "abstract": "a"}]}}
+    write_json(tmp_path / "pubmed_evidence.json", cached)
+
+    def boom(*a, **k):
+        raise AssertionError("network call attempted")
+    monkeypatch.setattr(requests, "get", boom)
+    monkeypatch.setattr(requests, "post", boom)
+    assert fetch_evidence(["P0"], "Test disease", tmp_path) == cached
