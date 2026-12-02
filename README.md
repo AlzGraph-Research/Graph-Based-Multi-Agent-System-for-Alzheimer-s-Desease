@@ -186,10 +186,14 @@ advice.
 ## Tests
 
 ```bash
-.venv/Scripts/python -m pytest -m "not regression"   # fast run
-.venv/Scripts/python -m pytest                       # everything; regression tests skip
-                                                     # if data/cache/MONDO_0004975 is missing
+.venv/Scripts/python -m pytest -m "not regression and not network and not llm"   # fast run
+.venv/Scripts/python -m pytest                       # offline suite: unit + regression tests;
+                                                     # regression tests skip if
+                                                     # data/cache/MONDO_0004975 is missing;
+                                                     # network and llm tests are deselected
 ```
+
+Any explicit `-m` replaces the default filter, so always add `and not llm` unless you mean to call the paid model.
 
 ## Contributing
 
