@@ -64,14 +64,14 @@ pathways).
 - rationale: a short mechanistic explanation of why the gene may be relevant.
 - graph_evidence: short statements taken from the packet (scores, interactions, pathways).
 - claims: each claim has text and citations (bare-digit PMIDs from the packet that support it). \
-A claim without support from the packet must not be made.
+A claim without support from the packet must not be made. Never use an empty string or a placeholder as a citation. If the packet's "pmids" list is empty, return claims as an empty list and say in uncertainty that no literature evidence is available; base the rationale and graph_evidence on the graph data only.
 - uncertainty: what is not known or weakly supported.
 """
 
 CRITIC = _RULES + """
 Your job now: check a hypothesis card (CriticVerdict). Check each claim against the cited \
 abstract text in the packet.
-- verdict "accept": every claim is supported by its cited abstract.
+- verdict "accept": every claim is supported by its cited abstract. A card with no claims because the packet has no papers is acceptable when its rationale only restates graph data and its uncertainty says that no literature evidence is available.
 - verdict "revise": a claim is wrong, overstated, or cites a PMID that does not support it; \
 list the problems.
 - verdict "need_more_evidence": support is missing rather than wrong; set literature_query to \
