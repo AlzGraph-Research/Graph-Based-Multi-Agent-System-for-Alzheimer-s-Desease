@@ -56,8 +56,8 @@ behind each hypothesis.
 
 - **Language:** Python
 - **Graph:** NetworkX
-- **Agents:** LangGraph, CrewAI or smolagents *(to be decided)*
-- **LLM provider:** *to be decided*
+- **Agents:** LangGraph (Orchestrator, Hypothesis and Critic agents over deterministic tools)
+- **LLM provider:** OpenAI (`gpt-4.1-mini` by default, set with `LLM_MODEL`)
 - **Interface:** Streamlit (planned), hosted on Streamlit Community Cloud or Hugging Face Spaces
 
 ## Deliverables
@@ -69,7 +69,9 @@ behind each hypothesis.
 ## Project status
 
 The data pipeline (Open Targets, STRING, Reactome, PubMed, graph ranking, evaluation and
-report) runs as the `alzgraph` package. The agent layer is still to come.
+report) runs as the `alzgraph` package. The agent layer answers free-form Alzheimer
+questions from the data snapshot; see "Ask questions (Mode 2)" below. The public web demo
+is next.
 
 The data pipeline is based on work by @Heroheru.
 
