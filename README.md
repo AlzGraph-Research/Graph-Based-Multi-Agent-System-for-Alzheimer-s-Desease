@@ -68,8 +68,39 @@ behind each hypothesis.
 
 ## Project status
 
-🚧 **Early setup.** The code structure, setup instructions and how to run the app will be
-added once the tech choices above are made.
+The data pipeline (Open Targets, STRING, Reactome, PubMed, graph ranking, evaluation and
+report) runs as the `alzgraph` package. The agent layer is still to come.
+
+The data pipeline is based on work by @Heroheru.
+
+## Setup
+
+```bash
+python -m venv .venv
+.venv/Scripts/activate        # Windows; on Linux/macOS: source .venv/bin/activate
+pip install -e ".[dev]"
+cp .env.example .env          # then fill in the values
+```
+
+`LLM_API_KEY` and `LLM_MODEL` are only needed for the hypothesis texts
+(`LLM_BASE_URL` is optional and defaults to OpenAI).
+
+## Build the data (Mode 1)
+
+```bash
+python -m alzgraph alzheimer --auto
+```
+
+This downloads and ranks everything and takes about 15-25 minutes the first time. Raw data
+is cached under `data/cache/`; the report, `graph.png` and `graph.html` go to `reports/`.
+Useful flags: `--disease-id MONDO_0004975`, `--refresh`, `--skip-llm`, `--no-open`.
+
+## Tests
+
+```bash
+pytest                    # fast tests
+pytest -m regression      # needs the Alzheimer cache in data/cache/
+```
 
 ## Contributing
 
