@@ -33,7 +33,7 @@ def handle_question(question: str, session: MutableMapping, gate: AgentGate, kb,
             }
             return _reply(adm.reason, messages[adm.reason])
         try:
-            result = result_to_dict(answer_question(question.strip(), kb, llm))
+            result = result_to_dict(answer_question(question.strip(), kb, llm, language="English"))
         except Exception as e:
             logger.error("answer_question failed: %s", type(e).__name__)
             return _reply("ok", _FAILED)

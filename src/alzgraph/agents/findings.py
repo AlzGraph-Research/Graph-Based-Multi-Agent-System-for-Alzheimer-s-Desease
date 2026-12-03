@@ -84,7 +84,8 @@ def run_findings(kb, llm, questions, *, snapshot_name: str, snapshot_sha256: str
            "snapshot_sha256": snapshot_sha256, "model": model, "created_at": now,
            "commit": commit, "entries": entries}
     for item in questions:
-        result = answer_question(item["question"], kb, llm, budget=Budget())
+        result = answer_question(item["question"], kb, llm, budget=Budget(),
+                                 language="English")
         entries.append({**item, **result_to_dict(result)})
         if on_entry is not None:
             on_entry(doc)

@@ -472,3 +472,12 @@ def test_focus_genes_skip_gate_decision(tiny_kb, monkeypatch):
     steps = _first_steps(result.trace)
     assert "gate" in steps and "decide" not in steps
     assert [r for r, _ in fake.calls].count("orchestrator") == 2
+
+
+def test_language_override_forces_answer_language(tiny_kb):
+    indo = _plan(in_scope=False).model_copy(update={"language": "Indonesian"})
+    follow = answer_question("Gen apa?", tiny_kb, FakeLLM({"orchestrator": [indo]}))
+    forced = answer_question("Gen apa?", tiny_kb, FakeLLM({"orchestrator": [indo]}),
+                             language="English")
+    assert follow.language == "Indonesian"
+    assert forced.language == "English"

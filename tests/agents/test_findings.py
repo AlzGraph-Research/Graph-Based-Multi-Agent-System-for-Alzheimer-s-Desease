@@ -31,7 +31,7 @@ def test_run_findings_with_fake_llm(tiny_kb, monkeypatch):
         AgentResult(answer="refused", language="English", cards=[], trace=[], cited_pmids=[],
                     stopped_by_budget=False, error=None),
     ])
-    monkeypatch.setattr(F, "answer_question", lambda q, kb, llm, budget=None: next(results))
+    monkeypatch.setattr(F, "answer_question", lambda q, kb, llm, budget=None, language=None: next(results))
     qs = F.default_questions(tiny_kb, top_n=0)[:2]
     doc = F.run_findings(tiny_kb, object(), qs, snapshot_name="s.zip", snapshot_sha256="0" * 64,
                          model="m", commit="abc", now="2026-12-03T00:00:00+00:00")
@@ -71,7 +71,7 @@ def test_cli_findings_requires_yes(tiny_work, tmp_path, capsys):
 def test_run_findings_calls_on_entry_per_question(tiny_kb, monkeypatch):
     res = AgentResult(answer="a", language="English", cards=[], trace=[], cited_pmids=[],
                       stopped_by_budget=False, error=None)
-    monkeypatch.setattr(F, "answer_question", lambda q, kb, llm, budget=None: res)
+    monkeypatch.setattr(F, "answer_question", lambda q, kb, llm, budget=None, language=None: res)
     qs = F.default_questions(tiny_kb, top_n=0)[:3]
     seen = []
     F.run_findings(tiny_kb, object(), qs, snapshot_name="s.zip", snapshot_sha256="0" * 64,

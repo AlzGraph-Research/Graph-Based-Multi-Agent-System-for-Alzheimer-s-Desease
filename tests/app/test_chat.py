@@ -69,3 +69,15 @@ def test_handle_question_failure_logs_class_only(monkeypatch, caplog):
     assert out["status"] == "ok" and out["message"]
     assert "ValueError" in caplog.text
     assert "secret" not in caplog.text and "sk-abc123" not in caplog.text
+
+
+def test_handle_question_forces_english(monkeypatch):
+    seen = {}
+
+    def spy(*a, **k):
+        seen.update(k)
+        return _refused()
+    monkeypatch.setattr(chat, "answer_question", spy)
+    gate = AgentGate(DailyCounter(5), session_limit=5)
+    chat.handle_question("Gen apa yang terkait?", {}, gate, kb=None, llm=object())
+    assert seen.get("language") == "English"

@@ -119,6 +119,7 @@ class _Ctx:
     llm: LLM
     budget: Budget
     trace: list[TraceEvent] = field(default_factory=list)
+    language: str | None = None  # forced answer language; None = follow the question
 
     def add(self, step: str, kind: Kind, detail: dict, t0: float | None = None) -> None:
         ms = int((time.perf_counter() - t0) * 1000) if t0 is not None else 0
@@ -211,7 +212,7 @@ def _build(ctx: _Ctx):
         ctx.add("plan", "llm", {"call": "plan", "in_scope": plan.in_scope,
                                 "n_steps": len(plan.steps),
                                 "focus_genes": list(plan.focus_genes)}, t0)
-        upd.update(plan=plan.model_dump(), language=plan.language or "English")
+        upd.update(plan=plan.model_dump(), language=ctx.language or plan.language or "English")
         if not plan.in_scope:
             upd.update(refused=True, answer=REFUSAL_TEXT, cited_pmids=[])
 
@@ -474,9 +475,14 @@ def _build(ctx: _Ctx):
 
 
 def answer_question(question: str, kb: KnowledgeBase, llm: LLM,
-                    budget: Budget | None = None) -> AgentResult:
-    """Answer one question. Never raises for LLM, budget or tool errors."""
-    ctx = _Ctx(kb=kb, llm=_TaggedLLM(llm), budget=budget if budget is not None else Budget())
+                    budget: Budget | None = None, language: str | None = None) -> AgentResult:
+    """Answer one question. Never raises for LLM, budget or tool errors.
+
+    `language` forces the answer language (the public app uses "English"); by default the
+    answer follows the language of the question.
+    """
+    ctx = _Ctx(kb=kb, llm=_TaggedLLM(llm), budget=budget if budget is not None else Budget(),
+               language=language)
     q = (question or "").strip()
     if not q or len(q) > MAX_QUESTION_CHARS:
         reason = "empty" if not q else "too_long"
