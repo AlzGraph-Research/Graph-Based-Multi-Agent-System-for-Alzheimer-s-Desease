@@ -11,7 +11,7 @@ from typing import Literal, MutableMapping
 from alzgraph.agents.graph import MAX_QUESTION_CHARS
 
 SESSION_LIMIT = 5
-DAILY_LIMIT = 100
+DAILY_LIMIT = 20
 
 
 def _int_env(env, name: str, default: int) -> int:

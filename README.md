@@ -223,7 +223,7 @@ Live demo: `<APP_URL>` (placeholder until the first deploy)
    LLM_MODEL = "gpt-4.1-mini"
    # optional:
    # APP_SESSION_LIMIT = "5"
-   # APP_DAILY_LIMIT = "100"
+   # APP_DAILY_LIMIT = "20"
    ```
 
 4. Deploy, open each page once, and put the URL in the placeholder above.
@@ -233,14 +233,14 @@ deployment."
 
 ### Cost limits
 
-- 5 questions per browser session (`APP_SESSION_LIMIT`) and 100 per UTC day for the whole
+- 5 questions per browser session (`APP_SESSION_LIMIT`) and 20 per UTC day for the whole
   app (`APP_DAILY_LIMIT`); the day resets at 00:00 UTC.
 - Every question that reaches the agents counts, including refused, budget-stopped and failed
   ones. Empty or too-long questions do not count.
 - One question runs at a time; others get "Another question is being answered."
 - Each question is capped at 16 LLM calls and 20 tool calls. The $5 hard limit in OpenAI is
   the final safety net.
-- Pick `APP_DAILY_LIMIT` so that (monthly budget ÷ 30 ÷ cost per question) ≥ daily limit; at about $0.03 per question a $5 budget supports about 5 questions/day sustained, or 100/day for under two days.
+- Pick `APP_DAILY_LIMIT` so that (monthly budget ÷ 30 ÷ cost per question) ≥ daily limit; at about $0.03 per question a $5 budget supports about 5 questions/day sustained, so the default of 20/day keeps abuse to about $0.60 a day.
 
 ## Tests
 

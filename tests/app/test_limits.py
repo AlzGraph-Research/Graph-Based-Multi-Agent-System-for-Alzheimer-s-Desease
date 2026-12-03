@@ -5,9 +5,9 @@ from alzgraph.app.limits import (AgentGate, DailyCounter, limits_from_env,
 
 
 def test_limits_from_env():
-    assert limits_from_env({"APP_SESSION_LIMIT": "3", "APP_DAILY_LIMIT": "x"}) == (3, 100)
-    assert limits_from_env({"APP_SESSION_LIMIT": "-1"}) == (5, 100)
-    assert limits_from_env({}) == (5, 100)
+    assert limits_from_env({"APP_SESSION_LIMIT": "3", "APP_DAILY_LIMIT": "x"}) == (3, 20)
+    assert limits_from_env({"APP_SESSION_LIMIT": "-1"}) == (5, 20)
+    assert limits_from_env({}) == (5, 20)
 
 
 def test_question_problem():

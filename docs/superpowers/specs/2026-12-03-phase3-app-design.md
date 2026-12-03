@@ -137,7 +137,7 @@ Streamlit multipage app, entry `app/streamlit_app.py`.
 ### 5.4 Cost limits (option 1)
 
 - Per browser session: at most **5** agent questions (`st.session_state`).
-- Per process per day (UTC): at most **100** agent questions. This is an in-memory counter in a
+- Per process per day (UTC): at most **20** agent questions. This is an in-memory counter in a
   `st.cache_resource` object with a lock, and it resets at UTC midnight. A restart also resets it;
   that is accepted, and the owner should also set a monthly hard limit in the OpenAI dashboard
   (documented in the README).
@@ -247,7 +247,7 @@ M7 (critic not shown graph data) stays open unless it is cheap.
 ## 9. Rulings made while drafting (for review)
 
 - Hosting is Streamlit Community Cloud (parent spec left it open).
-- Limits are 5 per session and 100 per day, in memory, plus an OpenAI dashboard hard limit.
+- Limits are 5 per session and 20 per day (lowered from 100 after the final review), in memory, plus an OpenAI dashboard hard limit.
 - Findings are a separate release asset, so prompts or model can be re-run without
   re-freezing the data.
 - The teammate's unverified hypotheses are not shown in the findings library.
@@ -256,5 +256,5 @@ M7 (critic not shown graph data) stays open unless it is cheap.
 
 - The paid findings run is part of the plan, as its last checkpoint. The owner confirms again
   right before it runs.
-- The owner accepts that the per-session limit is a courtesy. The bill guards are the 100-per-day
+- The owner accepts that the per-session limit is a courtesy. The bill guards are the 20-per-day
   limit and an OpenAI monthly hard limit of **$5**, which the README tells the owner to set.
