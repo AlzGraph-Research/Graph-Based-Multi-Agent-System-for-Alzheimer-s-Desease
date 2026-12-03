@@ -169,8 +169,9 @@ Setup:
 ```
 
 The trace shows the plan, each tool call, the quality gates and the action chosen when a gate
-fails, each hypothesis card with the Critic's verdict, and the final call count. Questions can be
-in English or Indonesian; questions outside Alzheimer's disease get a fixed refusal.
+fails, each hypothesis card with the Critic's verdict, and the final call count. On the CLI the answer
+follows the question's language; the web app always answers in English. Questions outside
+Alzheimer's disease get a fixed refusal.
 
 Cost: at most 16 LLM calls and 20 tool calls per question. A typical question uses 9-12 LLM
 calls. Answers stop early with a note when the limit is reached.
