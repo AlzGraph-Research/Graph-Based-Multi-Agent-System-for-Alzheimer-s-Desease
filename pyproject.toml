@@ -20,7 +20,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "streamlit>=1.40"]
+app = ["streamlit>=1.40"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

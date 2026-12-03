@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "disease_id": "MONDO_TEST",
+  "snapshot": "snapshot-MONDO_TEST-2026-12-02.zip",
+  "snapshot_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+  "model": "fake-model",
+  "created_at": "2026-12-03T00:00:00+00:00",
+  "commit": "unknown",
+  "entries": [
+    {
+      "id": "c01",
+      "kind": "candidate",
+      "question": "Why is P0 a candidate gene for Alzheimer disease? Show the graph path and the evidence.",
+      "gene": "P0",
+      "answer": "P0 is a candidate.",
+      "language": "English",
+      "cards": [
+        {
+          "gene": "P0",
+          "chain": ["S0", "P0"],
+          "rationale": "P0 interacts with S0.",
+          "graph_evidence": ["P0 - S0 (STRING 0.8)"],
+          "claims": [{"text": "P0 co-occurs with AD.", "citations": ["1"]}],
+          "uncertainty": "In silico only."
+        }
+      ],
+      "cited_pmids": ["1"],
+      "stopped_by_budget": false,
+      "error": null,
+      "trace": []
+    }
+  ]
+}

@@ -169,8 +169,9 @@ Setup:
 ```
 
 The trace shows the plan, each tool call, the quality gates and the action chosen when a gate
-fails, each hypothesis card with the Critic's verdict, and the final call count. Questions can be
-in English or Indonesian; questions outside Alzheimer's disease get a fixed refusal.
+fails, each hypothesis card with the Critic's verdict, and the final call count. On the CLI the answer
+follows the question's language; the web app always answers in English. Questions outside
+Alzheimer's disease get a fixed refusal.
 
 Cost: at most 16 LLM calls and 20 tool calls per question. A typical question uses 9-12 LLM
 calls. Answers stop early with a note when the limit is reached.
@@ -184,6 +185,63 @@ Tests:
 
 Answers are in-silico hypotheses from a knowledge graph. They are not findings and not medical
 advice.
+
+## Web app (Phase 3)
+
+A Streamlit research workbench over the data snapshot, with five pages: Overview, Candidate
+genes, Pathways, Agent findings and Ask the agents. The app only reads the snapshot and the
+findings library; it never rebuilds data.
+
+Live demo: `<APP_URL>` (placeholder until the first deploy)
+
+### Run locally
+
+```bash
+.venv/Scripts/python -m pip install -e ".[app,dev]"
+.venv/Scripts/python -m streamlit run app/streamlit_app.py
+```
+
+- Without `ALZGRAPH_SNAPSHOT` the app downloads the pinned snapshot from the release
+  `data-alzheimer-2026-12-02`, checks its SHA-256 and caches it under `~/.cache/alzgraph`.
+  To use a local file instead, set `ALZGRAPH_SNAPSHOT=dist/snapshot-MONDO_0004975-2026-12-02.zip`.
+- `ALZGRAPH_FINDINGS` points to a local findings JSON; otherwise the pinned findings release is
+  used (none is published yet).
+- The chat reads `LLM_API_KEY` and `LLM_MODEL`. Locally they come from `.env`, so every chat
+  question costs money. Set `LLM_API_KEY=` (empty) to browse without the chat.
+
+### Deploy (Streamlit Community Cloud)
+
+1. In OpenAI, create a separate project for the demo, set its budget to a **$5 hard limit**,
+   and create an API key in that project only. The demo never uses a personal key.
+2. On share.streamlit.io, create an app from this repository: branch `main`, main file
+   `app/streamlit_app.py`, Python 3.11 or newer. Dependencies come from `requirements.txt`
+   (`.[app]`).
+3. In the app's **Secrets**, add root-level values (Streamlit exposes them as environment
+   variables):
+
+   ```toml
+   LLM_API_KEY = "..."
+   LLM_MODEL = "gpt-4.1-mini"
+   # optional:
+   # APP_SESSION_LIMIT = "5"
+   # APP_DAILY_LIMIT = "20"
+   ```
+
+4. Deploy, open each page once, and put the URL in the placeholder above.
+
+Without `LLM_API_KEY` the app still works; the chat shows "Agent chat is not configured on this
+deployment."
+
+### Cost limits
+
+- 5 questions per browser session (`APP_SESSION_LIMIT`) and 20 per UTC day for the whole
+  app (`APP_DAILY_LIMIT`); the day resets at 00:00 UTC.
+- Every question that reaches the agents counts, including refused, budget-stopped and failed
+  ones. Empty or too-long questions do not count.
+- One question runs at a time; others get "Another question is being answered."
+- Each question is capped at 16 LLM calls and 20 tool calls. The $5 hard limit in OpenAI is
+  the final safety net.
+- Pick `APP_DAILY_LIMIT` so that (monthly budget ÷ 30 ÷ cost per question) ≥ daily limit; at about $0.03 per question a $5 budget supports about 5 questions/day sustained, so the default of 20/day keeps abuse to about $0.60 a day.
 
 ## Tests
 

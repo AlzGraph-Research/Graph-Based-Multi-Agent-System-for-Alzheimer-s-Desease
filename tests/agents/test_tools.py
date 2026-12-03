@@ -72,3 +72,11 @@ def test_real_tools_smoke(real_kb):
     assert r["matched_pathways"]
     assert explain_gene(real_kb, "src")["role"] == "candidate"
     json.dumps(r)
+
+
+def test_resolve_gene_uses_index(tiny_kb):
+    from alzgraph.agents.tools import resolve_gene
+    first = resolve_gene(tiny_kb, "p3")
+    assert first is not None
+    assert "_gene_index" in tiny_kb.G.graph
+    assert resolve_gene(tiny_kb, "P3") == first

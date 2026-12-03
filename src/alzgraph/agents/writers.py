@@ -10,14 +10,14 @@ _SCORE = re.compile(r"string score|network score|node degree|degree centrality|s
                     re.IGNORECASE)
 
 # PMID mentions in free text: "PMID:1", "PMID: 1", "PMID 1", "PMIDs: 1, 2 and 3" ...
-_PMID_PREFIXED = re.compile(r"\bPMIDs?\s*:?\s*(\d+(?:\s*(?:,|;|\band\b)\s*\d+)*)",
+_PMID_PREFIXED = re.compile(r"\bPMIDs?\s*:?\s*(\d+(?:\s*[,;]\s*\d+)*)",
                             re.IGNORECASE)
 # ... and bare 7-8 digit numbers in brackets or parentheses: "(12345678)", "[1234567, 7654321]"
 _PMID_BARE = re.compile(r"(?<=[\[(])\s*(\d{7,8}(?:\s*[,;]\s*\d{7,8})*)\s*(?=[\])])")
 # brackets that look like citations; ordinary bracketed text such as [Ca2+] is left alone
 _CITE_BRACKET = re.compile(r"\[\s*(?:\d+(?:\s*[,;]\s*\d+)*|network:[^\]]*|score[^\]]*)\s*\]",
                            re.IGNORECASE)
-_EMPTY_BRACKET = re.compile(r"[(\[]\s*[,;]?\s*[)\]]")
+_EMPTY_BRACKET = re.compile(r"(?<!\S)[(\[](?:[\s,;]|see|cf\.)*[)\]]", re.IGNORECASE)
 _NUM = re.compile(r"\d+")
 
 

@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import zipfile
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -14,6 +15,7 @@ from alzgraph.io import now_utc
 from alzgraph.ranking.analyze import analyze
 
 FORMAT = 1
+MAX_ENTRY_BYTES = 64 * 1024 * 1024
 SOURCES = ["opentargets", "string", "reactome", "pubmed_counts"]
 OPTIONAL = ["pubmed_evidence", "hypotheses"]
 
@@ -88,29 +90,62 @@ def export_snapshot(work, out_dir):
     return path
 
 
+def _read_entry(z, name):
+    try:
+        info = z.getinfo(name)
+    except KeyError:
+        raise SnapshotError(f"{name} is missing from the zip") from None
+    if info.file_size > MAX_ENTRY_BYTES:
+        raise SnapshotError(f"{name} is too large ({info.file_size} bytes, "
+                            f"limit {MAX_ENTRY_BYTES})")
+    try:
+        return z.read(name)
+    except (RuntimeError, NotImplementedError, zlib.error, EOFError,
+            zipfile.BadZipFile, zipfile.LargeZipFile) as e:
+        raise SnapshotError(f"{name} cannot be read from the zip: {type(e).__name__}") from None
+
+
 def load_snapshot(path):
     path = Path(path)
-    with zipfile.ZipFile(path) as z:
-        names = set(z.namelist())
-        if "manifest.json" not in names:
-            raise SnapshotError("manifest.json is missing from the snapshot")
-        manifest = json.loads(z.read("manifest.json").decode("utf-8"))
-        if manifest.get("format") != FORMAT:
-            raise SnapshotError(f"manifest.json: unsupported snapshot format "
-                                f"{manifest.get('format')!r} (expected {FORMAT})")
-        data = {}
-        for name, sha in manifest["files"].items():
-            if name not in names:
-                raise SnapshotError(f"{name} is listed in the manifest but missing from the zip")
-            b = z.read(name)
-            if hashlib.sha256(b).hexdigest() != sha:
-                raise SnapshotError(f"{name} does not match its checksum in the manifest")
-            data[name] = json.loads(b.decode("utf-8"))
+    try:
+        with zipfile.ZipFile(path) as z:
+            names = set(z.namelist())
+            if "manifest.json" not in names:
+                raise SnapshotError("manifest.json is missing from the snapshot")
+            try:
+                manifest = json.loads(_read_entry(z, "manifest.json").decode("utf-8"))
+            except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                raise SnapshotError(f"manifest.json is not valid JSON: {e}") from None
+            if not isinstance(manifest, dict):
+                raise SnapshotError("manifest.json must be a JSON object")
+            if manifest.get("format") != FORMAT:
+                raise SnapshotError(f"manifest.json: unsupported snapshot format "
+                                    f"{manifest.get('format')!r} (expected {FORMAT})")
+            files = manifest.get("files")
+            if not isinstance(files, dict):
+                raise SnapshotError("manifest.json has no 'files' table")
+            data = {}
+            for name, sha in files.items():
+                if name not in names:
+                    raise SnapshotError(f"{name} is listed in the manifest but missing from the zip")
+                b = _read_entry(z, name)
+                if hashlib.sha256(b).hexdigest() != sha:
+                    raise SnapshotError(f"{name} does not match its checksum in the manifest")
+                try:
+                    data[name] = json.loads(b.decode("utf-8"))
+                except (json.JSONDecodeError, UnicodeDecodeError) as e:
+                    raise SnapshotError(f"{name} is not valid JSON: {e}") from None
+    except zipfile.BadZipFile as e:
+        raise SnapshotError(f"the snapshot is not a valid zip file ({e})") from None
     for name in ("graph.json", "analysis.json"):
         if name not in data:
             raise SnapshotError(f"{name} is not listed in the manifest")
+    try:
+        graph = nx.node_link_graph(data["graph.json"], edges="edges")
+    except (KeyError, TypeError, ValueError, nx.NetworkXException) as e:
+        raise SnapshotError(f"graph.json is malformed: {e}") from None
     return Snapshot(manifest=manifest,
-                    graph=nx.node_link_graph(data["graph.json"], edges="edges"),
+                    graph=graph,
                     analysis=data["analysis.json"],
                     evidence=data.get("pubmed_evidence.json", {}),
                     hypotheses=data.get("hypotheses.json", {}))

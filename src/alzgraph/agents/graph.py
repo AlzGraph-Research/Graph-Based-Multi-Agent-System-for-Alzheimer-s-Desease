@@ -100,9 +100,13 @@ class _TaggedLLM:
 _KEY = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
 
 
+def _redact(s: str) -> str:
+    return _KEY.sub("sk-***", s)[:120]
+
+
 def _err_text(e: BaseException) -> str:
     """Class name plus at most 120 characters of the message, with key-like tokens masked."""
-    return f"{type(e).__name__}: {_KEY.sub('sk-***', str(e))[:120]}"
+    return f"{type(e).__name__}: {_redact(str(e))}"
 
 
 def _failure_text(e: BaseException) -> str:
@@ -115,6 +119,7 @@ class _Ctx:
     llm: LLM
     budget: Budget
     trace: list[TraceEvent] = field(default_factory=list)
+    language: str | None = None  # forced answer language; None = follow the question
 
     def add(self, step: str, kind: Kind, detail: dict, t0: float | None = None) -> None:
         ms = int((time.perf_counter() - t0) * 1000) if t0 is not None else 0
@@ -207,7 +212,7 @@ def _build(ctx: _Ctx):
         ctx.add("plan", "llm", {"call": "plan", "in_scope": plan.in_scope,
                                 "n_steps": len(plan.steps),
                                 "focus_genes": list(plan.focus_genes)}, t0)
-        upd.update(plan=plan.model_dump(), language=plan.language or "English")
+        upd.update(plan=plan.model_dump(), language=ctx.language or plan.language or "English")
         if not plan.in_scope:
             upd.update(refused=True, answer=REFUSAL_TEXT, cited_pmids=[])
 
@@ -268,7 +273,7 @@ def _build(ctx: _Ctx):
             budget.charge_tool()
             new = apply_action(kb, dec.action, prev, state.get("keywords"))
             if "error" in new:
-                ctx.add("decide", "error", {"action": dec.action, "error": str(new["error"])[:200]})
+                ctx.add("decide", "error", {"action": dec.action, "error": _redact(str(new["error"]))})
                 new = prev
         else:
             new = apply_action(kb, dec.action, prev, state.get("keywords"))
@@ -428,6 +433,8 @@ def _build(ctx: _Ctx):
             return "finish"
         if state.get("gates_passed") or state.get("decision"):
             return "hypothesize"
+        if state["plan"]["focus_genes"]:
+            return "hypothesize"
         return "decide"
 
     def after_decide(state):
@@ -468,9 +475,14 @@ def _build(ctx: _Ctx):
 
 
 def answer_question(question: str, kb: KnowledgeBase, llm: LLM,
-                    budget: Budget | None = None) -> AgentResult:
-    """Answer one question. Never raises for LLM, budget or tool errors."""
-    ctx = _Ctx(kb=kb, llm=_TaggedLLM(llm), budget=budget if budget is not None else Budget())
+                    budget: Budget | None = None, language: str | None = None) -> AgentResult:
+    """Answer one question. Never raises for LLM, budget or tool errors.
+
+    `language` forces the answer language (the public app uses "English"); by default the
+    answer follows the language of the question.
+    """
+    ctx = _Ctx(kb=kb, llm=_TaggedLLM(llm), budget=budget if budget is not None else Budget(),
+               language=language)
     q = (question or "").strip()
     if not q or len(q) > MAX_QUESTION_CHARS:
         reason = "empty" if not q else "too_long"
