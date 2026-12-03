@@ -33,11 +33,4 @@ st.subheader("Pathway ranking evaluation")
 st.caption(f"AUROC and precision@10 for disease pathways. Best method: {md_escape(ov['best_pw'])}.")
 st.dataframe(pathway_evaluation(kb), hide_index=True)
 
-st.subheader("How it works")
-st.markdown(
-    "1. **Mode 1 build:** Open Targets, STRING, Reactome and PubMed data are fetched and "
-    "turned into a gene, pathway and paper graph.\n"
-    "2. **Snapshot:** the graph, rankings and evidence are frozen into one checksummed file.\n"
-    "3. **Agents:** a planner, tools over the snapshot and a critic answer questions and "
-    "write hypothesis cards with PubMed citations.")
-st.caption(IN_SILICO_LINE)
+st.caption("See Home for how the knowledge graph was built. " + IN_SILICO_LINE)

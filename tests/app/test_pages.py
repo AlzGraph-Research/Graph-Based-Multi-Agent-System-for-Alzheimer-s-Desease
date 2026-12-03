@@ -47,6 +47,25 @@ def _text(at: AppTest) -> str:
     return "\n".join(str(p) for p in parts)
 
 
+HOME_TITLE = "AlzGraph: an agentic research workbench for Alzheimer's disease"
+
+
+def test_home_is_default_and_needs_no_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setenv("ALZGRAPH_SNAPSHOT", str(tmp_path / "missing.zip"))
+    monkeypatch.setenv("ALZGRAPH_FINDINGS", str(tmp_path / "missing.json"))
+    streamlit.cache_resource.clear()
+    at = AppTest.from_file(APP, default_timeout=60)
+    at.run()
+    assert not at.exception
+    assert not at.error
+    assert [t.value for t in at.title] == [HOME_TITLE]
+    text = _text(at)
+    for heading in ("How to use it", "How the knowledge graph was built", "Key terms"):
+        assert heading in [h.value for h in at.subheader] or heading in text
+    links = [el.proto.page for el in at.get("page_link")]
+    assert links == ["overview", "candidates", "pathways", "findings", "ask"]
+
+
 def test_overview_page_renders(app_env):
     at = _open("overview")
     assert not at.exception
