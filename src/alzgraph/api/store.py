@@ -178,7 +178,13 @@ class RunStore:
     def save(self, meta: VersionMeta) -> None:
         path = self._meta_path(meta.disease_id, meta.version)
         self._write_json(path, meta.to_dict())
-        self._push(path)
+        if meta.status == "done":
+            vdir = self.version_dir(meta.disease_id, meta.version)
+            artifacts = [p for p in (vdir / "snapshot.zip", vdir / "findings.json")
+                         if p.exists()]
+            self._push(*artifacts, path)
+        else:
+            self._push(path)
 
     # -- events -------------------------------------------------------------------
     def _events_path(self, disease_id: str, version: int) -> Path:
@@ -285,10 +291,8 @@ def seed_alzheimer(store: RunStore, snapshot_zip: Path, findings_json: Path | No
         vdir = store.version_dir(did, 1)
         vdir.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(snapshot_zip, store.snapshot_path(did, 1))
-        pushed = [store.snapshot_path(did, 1)]
         if findings_json is not None:
             shutil.copyfile(findings_json, vdir / "findings.json")
-            pushed.append(vdir / "findings.json")
         now = now_utc()
         meta = VersionMeta(
             disease_id=did, disease_name=snap.manifest["disease_name"], version=1,
@@ -296,5 +300,4 @@ def seed_alzheimer(store: RunStore, snapshot_zip: Path, findings_json: Path | No
             changed={}, trigger="seed", created_at=now, finished_at=now,
             counts=snap.manifest.get("counts"), best_auroc=_best_auroc(snap.analysis))
         store.save(meta)
-        store._push(*pushed)
     return meta

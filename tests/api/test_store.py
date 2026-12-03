@@ -81,3 +81,5 @@ def test_remote_push_after_writes(tmp_path, snapshot_zip):
     seed_alzheimer(s, snapshot_zip, None)
     s.incr("runs", "d")
     assert len(r.pushed) >= 2
+    flat = [p.name for batch in r.pushed for p in batch]
+    assert flat.index("snapshot.zip") < flat.index("meta.json")
