@@ -1,4 +1,5 @@
 import hashlib
+from pathlib import Path
 
 import pytest
 import requests
@@ -101,3 +102,10 @@ def test_findings_match_snapshot():
 
     assert data.findings_match_snapshot(F(), "abc") is True
     assert data.findings_match_snapshot(F(), "def") is False
+
+
+def test_findings_pin_matches_local_release_file():
+    local = Path(__file__).resolve().parents[2] / "dist" / Path(data.FINDINGS_URL).name
+    if not local.exists():
+        pytest.skip(f"local findings file not found at {local}")
+    assert data.sha256_file(local) == data.FINDINGS_SHA256

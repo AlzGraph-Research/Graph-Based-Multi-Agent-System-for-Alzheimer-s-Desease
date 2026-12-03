@@ -9,8 +9,10 @@ SNAPSHOT_URL = ("https://github.com/AlzGraph-Research/Graph-Based-Multi-Agent-Sy
                 "Alzheimer-s-Desease/releases/download/data-alzheimer-2026-12-02/"
                 "snapshot-MONDO_0004975-2026-12-02.zip")
 SNAPSHOT_SHA256 = "0e2dacd6bf21ff426eb352572ada2c6c591d6a6c36ef7869fb2ae297d7d671e5"
-FINDINGS_URL: str | None = None
-FINDINGS_SHA256: str | None = None
+FINDINGS_URL: str | None = ("https://github.com/AlzGraph-Research/Graph-Based-Multi-Agent-System-for-"
+                            "Alzheimer-s-Desease/releases/download/findings-alzheimer-2026-12-03/"
+                            "findings-MONDO_0004975-2026-12-03.json")
+FINDINGS_SHA256: str | None = "1ec83b638f50fd0dc2f472e9d837e755b8f02fe6910a12d93b470861d75235de"
 MAX_DOWNLOAD_BYTES = 50 * 1024 * 1024
 
 
