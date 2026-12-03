@@ -1,6 +1,6 @@
 # Web platform: agent pages, Discover and Report (design)
 
-Date: 2026-12-04 · Branch: `feat/web-platform` · Status: draft for approval
+Date: 2026-12-04 · Branch: `feat/web-platform` · Status: reviewed, awaiting owner approval
 
 ## 1. Intent
 
@@ -61,7 +61,13 @@ Anti-goals (failure even if it works)
 
 ## 3. Constraints
 
-- Deadline: as soon as possible. The owner will discuss the result with a teammate afterwards.
+- Deadline: as soon as possible, but the owner confirmed there is enough time. **Every feature
+  in this document is in scope and must be built to full quality; nothing is to be cut.** The
+  owner will discuss the result with a teammate afterwards.
+- Build order (each phase deployable on its own): 1) new UI shell, the four agent pages, the
+  knowledge graph, the Report with evaluation and the chat, for Alzheimer's; 2) any disease
+  live, plus Discover with per-agent progress; 3) KEGG, fetch-more (user and Orchestrator) and
+  versions; 4) PDF export, version comparison, then removing Streamlit.
 - Free hosting. OpenAI demo project with a $5 hard limit (as today).
 - Repo rules: commit every change in small `type(scope): message` commits, never push to `main`,
   no Claude co-author trailer (CLAUDE.md, CONTRIBUTING.md).
