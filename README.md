@@ -9,6 +9,8 @@ behind each hypothesis.
 > Group project for the **Graph Mining** course, M2 SIA, Université de Bourgogne.
 > Project 3: *Agentic system that discovers new pathways for a disease*.
 
+**Live app: https://alzgraph.streamlit.app**
+
 ---
 
 ## How it works
@@ -58,11 +60,11 @@ behind each hypothesis.
 - **Graph:** NetworkX
 - **Agents:** LangGraph (Orchestrator, Hypothesis and Critic agents over deterministic tools)
 - **LLM provider:** OpenAI (`gpt-4.1-mini` by default, set with `LLM_MODEL`)
-- **Interface:** Streamlit (planned), hosted on Streamlit Community Cloud or Hugging Face Spaces
+- **Interface:** Streamlit, hosted on Streamlit Community Cloud
 
 ## Deliverables
 
-- [ ] Online platform reachable from a public URL
+- [x] Online platform reachable from a public URL: https://alzgraph.streamlit.app
 - [ ] Demo video showing the full pipeline: data → graph → analysis → results
 - [ ] Submission PDF (names, project number and title, platform link, video link)
 
@@ -70,8 +72,8 @@ behind each hypothesis.
 
 The data pipeline (Open Targets, STRING, Reactome, PubMed, graph ranking, evaluation and
 report) runs as the `alzgraph` package. The agent layer answers free-form Alzheimer
-questions from the data snapshot; see "Ask questions (Mode 2)" below. The public web demo
-is next.
+questions from the data snapshot; see "Ask questions (Mode 2)" below. The public web app
+is live at https://alzgraph.streamlit.app; see "Web app" below.
 
 The data pipeline is based on work by @Heroheru.
 
@@ -188,11 +190,11 @@ advice.
 
 ## Web app (Phase 3)
 
-A Streamlit research workbench over the data snapshot, with five pages: Overview, Candidate
-genes, Pathways, Agent findings and Ask the agents. The app only reads the snapshot and the
+A Streamlit research workbench over the data snapshot, with six pages: Home (what the app is
+and how to use it), Overview, Candidate genes, Pathways, Agent findings and Ask the agents. The app only reads the snapshot and the
 findings library; it never rebuilds data.
 
-Live demo: `<APP_URL>` (placeholder until the first deploy)
+Live app: https://alzgraph.streamlit.app
 
 ### Run locally
 
@@ -205,7 +207,7 @@ Live demo: `<APP_URL>` (placeholder until the first deploy)
   `data-alzheimer-2026-12-02`, checks its SHA-256 and caches it under `~/.cache/alzgraph`.
   To use a local file instead, set `ALZGRAPH_SNAPSHOT=dist/snapshot-MONDO_0004975-2026-12-02.zip`.
 - `ALZGRAPH_FINDINGS` points to a local findings JSON; otherwise the pinned findings release is
-  used (none is published yet).
+  used (release `findings-alzheimer-2026-12-03`).
 - The chat reads `LLM_API_KEY` and `LLM_MODEL`. Locally they come from `.env`, so every chat
   question costs money. Set `LLM_API_KEY=` (empty) to browse without the chat.
 
@@ -227,7 +229,11 @@ Live demo: `<APP_URL>` (placeholder until the first deploy)
    # APP_DAILY_LIMIT = "20"
    ```
 
-4. Deploy, open each page once, and put the URL in the placeholder above.
+4. Deploy and open each page once.
+
+If the repository belongs to a GitHub organization with OAuth app access restrictions,
+an organization owner must first approve the Streamlit app (GitHub: Settings →
+Applications → Authorized OAuth Apps → Streamlit → Grant).
 
 Without `LLM_API_KEY` the app still works; the chat shows "Agent chat is not configured on this
 deployment."
