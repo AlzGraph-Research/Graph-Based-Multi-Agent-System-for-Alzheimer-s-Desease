@@ -12,8 +12,7 @@ from alzgraph.agents.evidence import packet_for, search_literature
 from alzgraph.agents.gates import apply_action, evidence_coverage, ranking_sanity
 from alzgraph.agents.kb import KnowledgeBase
 from alzgraph.agents.llm import LLM, Budget, BudgetExceeded, is_llm_failure
-from alzgraph.agents.prompts import (ORCHESTRATOR_ANSWER, ORCHESTRATOR_GATE, ORCHESTRATOR_PLAN,
-                                     REFUSAL_TEXT)
+from alzgraph.agents.prompts import ALZHEIMER, ALZHEIMER_ID, for_disease
 from alzgraph.agents.schemas import FinalAnswer, GateDecision, HypothesisCard, Plan
 from alzgraph.agents.tools import resolve_gene
 from alzgraph.agents.writers import critique, find_pmids, strip_unverified_pmids, write_card
@@ -126,10 +125,12 @@ class _Ctx:
         self.trace.append(TraceEvent(step, kind, detail, ms))
 
 
-def plan_question(question: str, llm: LLM, budget: Budget) -> Plan:
+def plan_question(question: str, llm: LLM, budget: Budget, disease: str = ALZHEIMER,
+                  disease_id: str = ALZHEIMER_ID) -> Plan:
     """The plan node's core: one orchestrator call, steps truncated to MAX_STEPS."""
     budget.charge_llm()
-    plan = llm.structured("orchestrator", ORCHESTRATOR_PLAN, f"Question: {question}", Plan)
+    plan = llm.structured("orchestrator", for_disease(disease, disease_id).plan,
+                          f"Question: {question}", Plan)
     return plan.model_copy(update={"steps": list(plan.steps[:MAX_STEPS])})
 
 
@@ -189,6 +190,7 @@ def _card_lines(accepted: list[dict]) -> str:
 
 def _build(ctx: _Ctx):
     kb, llm, budget = ctx.kb, ctx.llm, ctx.budget
+    P = for_disease(kb.disease_name, kb.disease_id)
 
     def guarded(name, fn):
         def node(state: State) -> dict:
@@ -208,13 +210,13 @@ def _build(ctx: _Ctx):
 
     def plan_node(state, upd):
         t0 = time.perf_counter()
-        plan = plan_question(state["question"], llm, budget)
+        plan = plan_question(state["question"], llm, budget, kb.disease_name, kb.disease_id)
         ctx.add("plan", "llm", {"call": "plan", "in_scope": plan.in_scope,
                                 "n_steps": len(plan.steps),
                                 "focus_genes": list(plan.focus_genes)}, t0)
         upd.update(plan=plan.model_dump(), language=ctx.language or plan.language or "English")
         if not plan.in_scope:
-            upd.update(refused=True, answer=REFUSAL_TEXT, cited_pmids=[])
+            upd.update(refused=True, answer=P.refusal, cited_pmids=[])
 
     def run_tools_node(state, upd):
         results, candidates, keywords = [], None, None
@@ -266,7 +268,7 @@ def _build(ctx: _Ctx):
 
         def call():
             budget.charge_llm()
-            return llm.structured("orchestrator", ORCHESTRATOR_GATE, user, GateDecision)
+            return llm.structured("orchestrator", P.gate, user, GateDecision)
         dec = _llm(ctx, "decide", "gate_decision", call)
         new = prev
         if dec.action in ("rerank_degree_normalised", "exclude_hubs"):
@@ -347,7 +349,8 @@ def _build(ctx: _Ctx):
             card = HypothesisCard(**drafts[g])
             packet = packet_for(kb, g, extra.get(g, ()))
             t0 = time.perf_counter()
-            v = _llm(ctx, "critique", f"critique {g}", lambda: critique(llm, budget, card, packet))
+            v = _llm(ctx, "critique", f"critique {g}", lambda: critique(llm, budget, card, packet,
+                                                                           kb.disease_name))
             ctx.add("critique", "verdict", {"gene": g, "verdict": v.verdict,
                                             "problems": list(v.problems),
                                             "literature_query": v.literature_query}, t0)
@@ -388,7 +391,7 @@ def _build(ctx: _Ctx):
 
         def call():
             budget.charge_llm()
-            return llm.structured("orchestrator", ORCHESTRATOR_ANSWER, user, FinalAnswer)
+            return llm.structured("orchestrator", P.answer, user, FinalAnswer)
         final = _llm(ctx, "compose", "final_answer", call)
         removed_pmids = [p for p in final.cited_pmids if p not in allowed]
         cited = [p for p in dict.fromkeys(final.cited_pmids) if p in allowed]

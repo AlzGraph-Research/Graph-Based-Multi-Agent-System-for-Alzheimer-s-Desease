@@ -9,7 +9,9 @@ from alzgraph.agents.gates import GateReport
 from alzgraph.agents.graph import (INTERNAL_ERROR_TEXT, SORRY_TEXT, STOP_LINE, answer_question,
                                    plan_question)
 from alzgraph.agents.llm import Budget
-from alzgraph.agents.prompts import REFUSAL_TEXT
+from alzgraph.agents.prompts import for_disease
+
+REFUSAL_TEXT = for_disease("Test disease").refusal
 from alzgraph.agents.schemas import (Claim, CriticVerdict, FinalAnswer, GateDecision,
                                      HypothesisCard, Plan, ToolCall)
 from tests.agents.fakes import FakeLLM
@@ -136,7 +138,7 @@ def test_revision_loop_capped(tiny_kb, gates_pass):
                     "critic": [_verdict("revise", ["claim is overstated"])] * 9})
     result = answer_question("Which genes?", tiny_kb, fake, Budget(max_llm_calls=50))
     assert result.error is None and not result.stopped_by_budget
-    hyp_users = [u for role, u in fake.calls if role == "hypothesis"]
+    hyp_users = [u for role, u, _ in fake.calls if role == "hypothesis"]
     for g in TOP3:
         assert sum(f"Gene: {g}\n" in u for u in hyp_users) == 3
     assert sum("claim is overstated" in u for u in hyp_users) == 6
@@ -154,7 +156,7 @@ def test_need_more_evidence_fetches_literature(tiny_kb, gates_pass, no_network):
     result = answer_question("Tell me about P0", tiny_kb, fake)
     assert result.error is None
     assert no_network == [("P0", "tau", 5)]
-    second = [u for role, u in fake.calls if role == "hypothesis"][1]
+    second = [u for role, u, _ in fake.calls if role == "hypothesis"][1]
     assert "extra abstract" in second and "missing" in second
     assert [c.gene for c in result.cards] == ["P0"]
 
@@ -176,7 +178,7 @@ def test_no_targets_goes_to_compose(tiny_kb):
     assert result.error is None and result.answer == "explained"
     steps = _first_steps(result.trace)
     assert "hypothesize" not in steps and "critique" not in steps
-    assert "explain_gene" in [u for r, u in fake.calls if r == "orchestrator"][1]
+    assert "explain_gene" in [u for r, u, _ in fake.calls if r == "orchestrator"][1]
 
 
 def test_step_with_missing_args_is_skipped(tiny_kb):
@@ -264,8 +266,11 @@ def test_focus_gene_outside_ppi_gets_card(tiny_kb, gates_pass):
     result = answer_question("Why Q0?", tiny_kb, fake)
     assert result.error is None and result.answer == "answer text"
     assert [c.gene for c in result.cards] == ["Q0"]
-    hyp_user = [u for r, u in fake.calls if r == "hypothesis"][0]
+    hyp_user = [u for r, u, _ in fake.calls if r == "hypothesis"][0]
     assert "R-HSA-1" in hyp_user and "Q0 in AD." in hyp_user
+    systems = {r: s for r, _, s in fake.calls}
+    assert "Test disease" in systems["hypothesis"] and "Test disease" in systems["critic"]
+    assert "Alzheimer" not in systems["hypothesis"] + systems["critic"]
 
 
 def test_internal_error_has_own_text(tiny_kb, monkeypatch):
@@ -338,7 +343,7 @@ def test_compose_sees_candidates_after_decision(tiny_kb, monkeypatch):
                     "hypothesis": [_card()] * 3, "critic": [_verdict()] * 3})
     result = answer_question("Which genes?", tiny_kb, fake)
     assert result.error is None
-    compose_user = [u for r, u in fake.calls if r == "orchestrator"][-1]
+    compose_user = [u for r, u, _ in fake.calls if r == "orchestrator"][-1]
     assert "Candidates after gate decision" in compose_user
     after = [ev for ev in result.trace if ev.kind == "decision"][0].detail["candidates"]
     section = compose_user.split("Candidates after gate decision")[1]
@@ -354,7 +359,7 @@ def test_no_paper_target_fetches_literature_once(tiny_kb, gates_pass, no_network
     assert result.error is None
     assert sorted(no_network) == [(g, None, graph_mod.FETCH_K) for g in TOP3]
     assert budget.tool_calls == 1 + 3
-    hyp = [u for r, u in fake.calls if r == "hypothesis"]
+    hyp = [u for r, u, _ in fake.calls if r == "hypothesis"]
     assert all("extra abstract" in u for u in hyp)
     fetches = [ev.detail for ev in result.trace
                if ev.kind == "tool" and ev.detail.get("tool") == "search_literature"]
@@ -382,7 +387,7 @@ def test_fetch_more_literature_decision(tiny_kb, monkeypatch, no_network):
     assert dec[0].detail["action"] == "fetch_more_literature"
     # one fetch per target from the decision, none repeated by the no-paper fetch
     assert sorted(no_network) == [(g, None, graph_mod.FETCH_K) for g in TOP3]
-    assert all("extra abstract" in u for r, u in fake.calls if r == "hypothesis")
+    assert all("extra abstract" in u for r, u, _ in fake.calls if r == "hypothesis")
     assert len(result.cards) == 3
 
 
@@ -471,7 +476,7 @@ def test_focus_genes_skip_gate_decision(tiny_kb, monkeypatch):
     assert result.error is None
     steps = _first_steps(result.trace)
     assert "gate" in steps and "decide" not in steps
-    assert [r for r, _ in fake.calls].count("orchestrator") == 2
+    assert [r for r, _, _ in fake.calls].count("orchestrator") == 2
 
 
 def test_language_override_forces_answer_language(tiny_kb):
