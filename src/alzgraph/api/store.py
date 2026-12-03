@@ -1,0 +1,300 @@
+"""Versioned, file-backed run store for the web platform."""
+import json
+import math
+import os
+import shutil
+import threading
+from collections import OrderedDict
+from dataclasses import asdict, dataclass
+from pathlib import Path
+from typing import Literal, Protocol
+
+from alzgraph.agents.findings import Findings, load_findings
+from alzgraph.agents.kb import KnowledgeBase
+from alzgraph.io import now_utc
+from alzgraph.snapshot import load_snapshot
+
+AGENTS = ("opentargets", "string", "pathways", "pubmed")
+Status = Literal["queued", "running", "done", "failed"]
+INTERRUPTED = "interrupted by a server restart"
+KB_CACHE_SIZE = 4
+DISCOVERY_SUMMARY = ("id", "disease_id", "version", "status", "query", "created_at",
+                     "finished_at", "error")
+
+
+class Remote(Protocol):
+    def pull(self, root: Path) -> None: ...
+    def push(self, paths: list[Path]) -> None: ...
+
+
+@dataclass
+class VersionMeta:
+    disease_id: str
+    disease_name: str
+    version: int
+    status: Status
+    agents: dict
+    settings: dict
+    parent: int | None
+    changed: dict
+    trigger: Literal["seed", "user", "fetch_more", "auto"]
+    created_at: str
+    finished_at: str | None = None
+    counts: dict | None = None
+    best_auroc: float | None = None
+    error: str | None = None
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "VersionMeta":
+        return cls(**d)
+
+
+def _atomic_write(path: Path, data: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(data, encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _changed(settings: dict, parent: dict | None) -> dict:
+    if parent is None:
+        return {}
+    return {k: v for k, v in settings.items() if parent.get(k) != v}
+
+
+class RunStore:
+    def __init__(self, root: Path, remote: "Remote | None" = None):
+        self.root = Path(root)
+        self.remote = remote
+        self._locks: dict[str, threading.RLock] = {}
+        self._guard = threading.Lock()
+        self._kb: OrderedDict = OrderedDict()
+        self._kb_lock = threading.Lock()
+        self.root.mkdir(parents=True, exist_ok=True)
+        if remote is not None:
+            remote.pull(self.root)
+        self._mark_interrupted()
+
+    # -- plumbing -----------------------------------------------------------------
+    def _lock(self, path: Path) -> threading.RLock:
+        with self._guard:
+            return self._locks.setdefault(str(path), threading.RLock())
+
+    def _push(self, *paths: Path) -> None:
+        if self.remote is not None:
+            self.remote.push(list(paths))
+
+    def _write_json(self, path: Path, obj) -> None:
+        with self._lock(path):
+            _atomic_write(path, json.dumps(obj, ensure_ascii=False, indent=2))
+
+    @staticmethod
+    def _read_json(path: Path):
+        try:
+            return json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+
+    def _mark_interrupted(self) -> None:
+        for did in self._disease_ids():
+            for v in self.versions(did):
+                if v.status in ("queued", "running"):
+                    v.status, v.error, v.finished_at = "failed", INTERRUPTED, now_utc()
+                    self.save(v)
+        for d in self._all_discoveries():
+            if d.get("status") in ("queued", "running"):
+                d.update(status="failed", error=INTERRUPTED, finished_at=now_utc())
+                self.save_discovery(d)
+
+    # -- paths --------------------------------------------------------------------
+    def version_dir(self, disease_id: str, version: int) -> Path:
+        return self.root / "runs" / disease_id / f"v{version}"
+
+    def work_dir(self, disease_id: str) -> Path:
+        return self.root / "runs" / disease_id / "work"
+
+    def snapshot_path(self, disease_id: str, version: int) -> Path:
+        return self.version_dir(disease_id, version) / "snapshot.zip"
+
+    def _meta_path(self, disease_id: str, version: int) -> Path:
+        return self.version_dir(disease_id, version) / "meta.json"
+
+    # -- versions -----------------------------------------------------------------
+    def _disease_ids(self) -> list[str]:
+        base = self.root / "runs"
+        return sorted(p.name for p in base.iterdir() if p.is_dir()) if base.exists() else []
+
+    def versions(self, disease_id: str) -> list[VersionMeta]:
+        base = self.root / "runs" / disease_id
+        out = []
+        if base.exists():
+            for p in base.glob("v*/meta.json"):
+                d = self._read_json(p)
+                if d:
+                    out.append(VersionMeta.from_dict(d))
+        return sorted(out, key=lambda m: m.version)
+
+    def get(self, disease_id: str, version: int) -> VersionMeta | None:
+        d = self._read_json(self._meta_path(disease_id, version))
+        return VersionMeta.from_dict(d) if d else None
+
+    def default_version(self, disease_id: str) -> VersionMeta | None:
+        done = [v for v in self.versions(disease_id) if v.status == "done"]
+        return done[-1] if done else None
+
+    def active(self, disease_id: str) -> VersionMeta | None:
+        live = [v for v in self.versions(disease_id) if v.status in ("queued", "running")]
+        return live[-1] if live else None
+
+    def runs(self) -> list[dict]:
+        out = []
+        for did in self._disease_ids():
+            vs = self.versions(did)
+            if not vs:
+                continue
+            default = self.default_version(did)
+            out.append({"disease_id": did, "disease_name": vs[-1].disease_name,
+                        "default_version": default.version if default else None,
+                        "versions": [v.to_dict() for v in vs]})
+        return out
+
+    def new_version(self, disease_id: str, disease_name: str, settings: dict,
+                    parent: int | None, trigger: str) -> VersionMeta:
+        with self._lock(self.root / "runs" / disease_id):
+            existing = self.versions(disease_id)
+            n = existing[-1].version + 1 if existing else 1
+            parent_meta = self.get(disease_id, parent) if parent is not None else None
+            meta = VersionMeta(
+                disease_id=disease_id, disease_name=disease_name, version=n, status="queued",
+                agents={a: "queued" for a in AGENTS}, settings=dict(settings), parent=parent,
+                changed=_changed(settings, parent_meta.settings if parent_meta else None),
+                trigger=trigger, created_at=now_utc())
+            self.save(meta)
+        return meta
+
+    def save(self, meta: VersionMeta) -> None:
+        path = self._meta_path(meta.disease_id, meta.version)
+        self._write_json(path, meta.to_dict())
+        self._push(path)
+
+    # -- events -------------------------------------------------------------------
+    def _events_path(self, disease_id: str, version: int) -> Path:
+        return self.version_dir(disease_id, version) / "events.jsonl"
+
+    def events(self, disease_id: str, version: int, after: int = 0) -> list[dict]:
+        path = self._events_path(disease_id, version)
+        with self._lock(path):
+            if not path.exists():
+                return []
+            lines = path.read_text(encoding="utf-8").splitlines()
+        events = [json.loads(line) for line in lines if line.strip()]
+        return [e for e in events if e["seq"] > after]
+
+    def append_event(self, disease_id: str, version: int, event: dict) -> int:
+        path = self._events_path(disease_id, version)
+        with self._lock(path):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            seq = 1
+            if path.exists():
+                seq = sum(1 for line in path.read_text(encoding="utf-8").splitlines()
+                          if line.strip()) + 1
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(json.dumps({**event, "seq": seq}, ensure_ascii=False) + "\n")
+        return seq
+
+    # -- knowledge base / findings ------------------------------------------------
+    def kb(self, disease_id: str, version: int) -> KnowledgeBase:
+        key = (disease_id, version)
+        with self._kb_lock:
+            if key in self._kb:
+                self._kb.move_to_end(key)
+                return self._kb[key]
+        kb = KnowledgeBase.from_snapshot(load_snapshot(self.snapshot_path(disease_id, version)))
+        with self._kb_lock:
+            kb = self._kb.setdefault(key, kb)
+            self._kb.move_to_end(key)
+            while len(self._kb) > KB_CACHE_SIZE:
+                self._kb.popitem(last=False)
+        return kb
+
+    def findings(self, disease_id: str, version: int) -> Findings | None:
+        path = self.version_dir(disease_id, version) / "findings.json"
+        return load_findings(path) if path.exists() else None
+
+    # -- discoveries --------------------------------------------------------------
+    def _discovery_path(self, discovery_id: str) -> Path:
+        return self.root / "discoveries" / f"{discovery_id}.json"
+
+    def save_discovery(self, doc: dict) -> None:
+        path = self._discovery_path(doc["id"])
+        self._write_json(path, doc)
+        self._push(path)
+
+    def discovery(self, discovery_id: str) -> dict | None:
+        return self._read_json(self._discovery_path(discovery_id))
+
+    def _all_discoveries(self) -> list[dict]:
+        base = self.root / "discoveries"
+        docs = [self._read_json(p) for p in base.glob("*.json")] if base.exists() else []
+        return [d for d in docs if d]
+
+    def discoveries(self, disease_id: str | None = None) -> list[dict]:
+        docs = [d for d in self._all_discoveries()
+                if disease_id is None or d.get("disease_id") == disease_id]
+        docs.sort(key=lambda d: d.get("created_at", ""), reverse=True)
+        return [{k: d[k] for k in DISCOVERY_SUMMARY if k in d} for d in docs]
+
+    # -- counters -----------------------------------------------------------------
+    @property
+    def _counters_path(self) -> Path:
+        return self.root / "counters.json"
+
+    def counter(self, name: str, day: str) -> int:
+        data = self._read_json(self._counters_path) or {}
+        return int(data.get(name, {}).get(day, 0))
+
+    def incr(self, name: str, day: str) -> int:
+        path = self._counters_path
+        with self._lock(path):
+            data = self._read_json(path) or {}
+            n = int(data.get(name, {}).get(day, 0)) + 1
+            data.setdefault(name, {})[day] = n
+            self._write_json(path, data)
+        self._push(path)
+        return n
+
+
+def _best_auroc(analysis: dict) -> float | None:
+    entry = analysis.get("summary", {}).get("gene_auroc", {}).get(analysis.get("best_gene"))
+    mean = entry.get("mean") if isinstance(entry, dict) else None
+    if mean is None or math.isnan(float(mean)):
+        return None
+    return float(mean)
+
+
+def seed_alzheimer(store: RunStore, snapshot_zip: Path, findings_json: Path | None) -> VersionMeta:
+    snap = load_snapshot(snapshot_zip)
+    did = snap.manifest["disease_id"]
+    with store._lock(store.root / "runs" / did):
+        existing = store.get(did, 1)
+        if existing is not None:
+            return existing
+        vdir = store.version_dir(did, 1)
+        vdir.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(snapshot_zip, store.snapshot_path(did, 1))
+        pushed = [store.snapshot_path(did, 1)]
+        if findings_json is not None:
+            shutil.copyfile(findings_json, vdir / "findings.json")
+            pushed.append(vdir / "findings.json")
+        now = now_utc()
+        meta = VersionMeta(
+            disease_id=did, disease_name=snap.manifest["disease_name"], version=1,
+            status="done", agents={a: "done" for a in AGENTS}, settings={}, parent=None,
+            changed={}, trigger="seed", created_at=now, finished_at=now,
+            counts=snap.manifest.get("counts"), best_auroc=_best_auroc(snap.analysis))
+        store.save(meta)
+        store._push(*pushed)
+    return meta

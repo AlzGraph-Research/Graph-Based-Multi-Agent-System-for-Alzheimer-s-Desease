@@ -4,7 +4,7 @@ import hashlib
 import json
 import zipfile
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import networkx as nx
@@ -31,6 +31,7 @@ class Snapshot:
     analysis: dict
     evidence: dict
     hypotheses: dict
+    sources: dict = field(default_factory=dict)
 
 
 def _jsonable(x):
@@ -148,7 +149,9 @@ def load_snapshot(path):
                     graph=graph,
                     analysis=data["analysis.json"],
                     evidence=data.get("pubmed_evidence.json", {}),
-                    hypotheses=data.get("hypotheses.json", {}))
+                    hypotheses=data.get("hypotheses.json", {}),
+                    sources={n: data[f"{n}.json"] for n in [*SOURCES, "kegg"]
+                             if f"{n}.json" in data})
 
 
 def main(argv=None):
