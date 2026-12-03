@@ -72,6 +72,7 @@ class RunStore:
         self._locks: dict[str, threading.RLock] = {}
         self._guard = threading.Lock()
         self._kb: OrderedDict = OrderedDict()
+        self._sources: dict = {}
         self._kb_lock = threading.Lock()
         self.root.mkdir(parents=True, exist_ok=True)
         if remote is not None:
@@ -218,13 +219,24 @@ class RunStore:
             if key in self._kb:
                 self._kb.move_to_end(key)
                 return self._kb[key]
-        kb = KnowledgeBase.from_snapshot(load_snapshot(self.snapshot_path(disease_id, version)))
+        snap = load_snapshot(self.snapshot_path(disease_id, version))
+        kb = KnowledgeBase.from_snapshot(snap)
         with self._kb_lock:
             kb = self._kb.setdefault(key, kb)
+            self._sources.setdefault(key, snap.sources)
             self._kb.move_to_end(key)
             while len(self._kb) > KB_CACHE_SIZE:
-                self._kb.popitem(last=False)
+                self._sources.pop(self._kb.popitem(last=False)[0], None)
         return kb
+
+    def sources(self, disease_id: str, version: int) -> dict:
+        """Raw source JSON of a version's snapshot, cached alongside its KnowledgeBase."""
+        key = (disease_id, version)
+        self.kb(disease_id, version)
+        with self._kb_lock:
+            if key in self._sources:
+                return self._sources[key]
+        return load_snapshot(self.snapshot_path(disease_id, version)).sources
 
     def findings(self, disease_id: str, version: int) -> Findings | None:
         path = self.version_dir(disease_id, version) / "findings.json"
