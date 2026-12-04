@@ -1,5 +1,7 @@
 import json
+import multiprocessing
 import os
+import time
 
 import pytest
 import requests
@@ -8,7 +10,7 @@ from fastapi.testclient import TestClient
 from alzgraph.api import routes_collect
 from alzgraph.api.app import create_app
 from alzgraph.api.store import INTERRUPTED, RunStore
-from alzgraph.api.worker import CollectionQueue, ProcessMode
+from alzgraph.api.worker import TIMED_OUT, CollectionQueue, ProcessMode
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.sources import opentargets
 from tests.conftest import DID
@@ -81,6 +83,12 @@ def test_post_run_validates_body(c):
         assert c.post("/api/runs", json={**BODY, "disease_id": bad}).status_code == 422, bad
     assert c.post("/api/runs", json={**BODY, "disease_name": "x" * 201}).status_code == 422
     assert c.post("/api/runs", json={**BODY, "disease_name": ""}).status_code == 422
+    assert c.post("/api/runs", json={**BODY, "disease_name": "  	 "}).status_code == 422
+
+
+def test_post_run_strips_disease_name(c):
+    r = c.post("/api/runs", json={**BODY, "disease_name": "  Huntington disease "})
+    assert r.status_code == 202 and r.json()["disease_name"] == "Huntington disease"
 
 
 # -- events -----------------------------------------------------------------------------
@@ -158,6 +166,14 @@ def _child_done(root, did, version):
     s.save(meta)
 
 
+def _child_sleep(root, did, version):
+    s = RunStore(root, sweep=False)
+    meta = s.get(did, version)
+    meta.status, meta.agents["opentargets"] = "running", "running"
+    s.save(meta)
+    time.sleep(120)
+
+
 def _child_crash(root, did, version):
     s = RunStore(root, sweep=False)
     meta = s.get(did, version)
@@ -197,6 +213,60 @@ def test_process_crash_leaves_version_failed(tmp_path):
     assert store.get(NEW, meta.version).status == "failed"
 
 
+def _wait(cond, timeout=60.0):
+    end = time.monotonic() + timeout
+    while not cond():
+        assert time.monotonic() < end, "timed out waiting"
+        time.sleep(0.05)
+
+
+def test_process_close_interrupts_a_running_child(tmp_path):
+    store, remote, q, meta = _process_queue(tmp_path, _child_sleep)
+    q.start()
+    _wait(lambda: store.get(NEW, meta.version).status == "running")
+    q.close()
+    out = store.get(NEW, meta.version)
+    assert out.status == "failed" and out.error == INTERRUPTED
+    assert out.agents["opentargets"] == "failed"
+    assert store.events(NEW, meta.version)[-1]["type"] == "finished"
+    assert multiprocessing.active_children() == []
+
+
+def test_process_child_is_stopped_after_the_time_cap(tmp_path):
+    store, remote, q, meta = _process_queue(tmp_path, _child_sleep)
+    q.max_run_s = 1.0
+    out = q.run_next()
+    assert out.status == "failed" and out.error == TIMED_OUT
+    assert "timed out" in out.error
+    assert store.events(NEW, meta.version)[-1]["status"] == "failed"
+    assert multiprocessing.active_children() == []
+
+
+@pytest.mark.parametrize("broken", ["_settle", "push"])
+def test_queue_keeps_running_after_a_failed_job(store, fake_steps, monkeypatch, broken):
+    q = CollectionQueue(store, None, mode=ProcessMode.INLINE)
+    first, _ = q.enqueue(NEW, "Huntington disease", CollectSettings(), None, "user")
+    second, _ = q.enqueue("MONDO_0004975", "X", CollectSettings(), None, "user")
+    calls = []
+    real = q._settle if broken == "_settle" else store.push_version
+
+    def once(*a, **k):
+        calls.append(a)
+        if len(calls) == 1:
+            raise OSError("disk hiccup")
+        return real(*a, **k)
+
+    monkeypatch.setattr(q if broken == "_settle" else store,
+                        "_settle" if broken == "_settle" else "push_version", once)
+    q.start()
+    try:
+        _wait(lambda: store.get("MONDO_0004975", second.version).status in ("done", "failed"))
+    finally:
+        q.close()
+    assert store.get("MONDO_0004975", second.version).status == "done"
+    assert store.get(NEW, first.version).status in ("done", "failed")
+
+
 # -- search -----------------------------------------------------------------------------
 def test_search_rejects_short_query(c):
     assert c.get("/api/diseases/search", params={"q": " a "}).status_code == 400
@@ -231,8 +301,9 @@ def test_search_network_error_502(c, monkeypatch):
 
 
 def test_search_diseases_parses_hits(monkeypatch):
-    def gql(query, variables):
+    def gql(query, variables, timeout=60):
         assert variables == {"q": "hunt", "size": 3}
+        assert timeout == opentargets.SEARCH_TIMEOUT_S == 10
         return {"search": {"hits": [{"id": "A", "name": "a", "description": None}]}}
 
     monkeypatch.setattr(opentargets, "ot_gql", gql)

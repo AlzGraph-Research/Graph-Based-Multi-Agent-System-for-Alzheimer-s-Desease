@@ -72,6 +72,20 @@ def _atomic_write(path: Path, data: str) -> None:
             time.sleep(FILE_RETRY_S)
 
 
+def _parse_events(text: str) -> list[dict]:
+    """Events of an events.jsonl text. The last piece has no newline yet while another
+    process is still writing it, so it is left out; an undecodable line is skipped."""
+    out = []
+    for line in text.split("\n")[:-1]:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(e, dict) and isinstance(e.get("seq"), int):
+            out.append(e)
+    return out
+
+
 def _changed(settings: dict, parent: dict | None) -> dict:
     if parent is None:
         return {}
@@ -231,11 +245,8 @@ class RunStore:
         with self._lock(path):
             if not path.exists():
                 return []
-            text = path.read_text(encoding="utf-8")
-        # the last piece has no newline yet when another process is still writing it
-        lines = text.split("\n")[:-1]
-        events = [json.loads(line) for line in lines if line.strip()]
-        return [e for e in events if e["seq"] > after]
+            text = path.read_text(encoding="utf-8", errors="replace")
+        return [e for e in _parse_events(text) if e["seq"] > after]
 
     def append_event(self, disease_id: str, version: int, event: dict) -> int:
         path = self._events_path(disease_id, version)
@@ -243,8 +254,14 @@ class RunStore:
             path.parent.mkdir(parents=True, exist_ok=True)
             seq = 1
             if path.exists():
-                seq = sum(1 for line in path.read_text(encoding="utf-8").splitlines()
-                          if line.strip()) + 1
+                raw = path.read_bytes()
+                if raw and not raw.endswith(b"\n"):
+                    # a writer died mid-line: drop the partial tail before appending
+                    with open(path, "r+b") as f:
+                        f.truncate(raw.rfind(b"\n") + 1)
+                    raw = raw[:raw.rfind(b"\n") + 1]
+                events = _parse_events(raw.decode("utf-8", errors="replace"))
+                seq = max((e["seq"] for e in events), default=0) + 1
             with open(path, "a", encoding="utf-8") as f:
                 f.write(json.dumps({**event, "seq": seq}, ensure_ascii=False) + "\n")
         return seq

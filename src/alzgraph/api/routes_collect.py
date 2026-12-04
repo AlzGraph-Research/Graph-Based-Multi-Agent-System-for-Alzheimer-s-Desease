@@ -28,6 +28,11 @@ class RunBody(BaseModel):
     disease_id: str
     disease_name: str = Field(min_length=1, max_length=200)
 
+    @field_validator("disease_name", mode="before")
+    @classmethod
+    def _strip(cls, v):
+        return v.strip() if isinstance(v, str) else v
+
     @field_validator("disease_id")
     @classmethod
     def _id(cls, v: str) -> str:
@@ -73,7 +78,7 @@ def build_router() -> APIRouter:
     def start(request: Request, body: RunBody):
         try:
             meta, created = request.app.state.collect.enqueue(
-                body.disease_id, body.disease_name.strip(), CollectSettings(), None, "user",
+                body.disease_id, body.disease_name, CollectSettings(), None, "user",
                 reuse_done=True)
         except RunLimitReached as e:
             raise HTTPException(429, str(e))

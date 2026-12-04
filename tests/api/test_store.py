@@ -104,3 +104,23 @@ def test_store_without_sweep_keeps_live_versions(store):
     v2.status = "running"
     store.save(v2)
     assert RunStore(store.root, sweep=False).get(DID, 2).status == "running"
+
+
+def test_append_after_a_partial_tail_starts_clean(store):
+    store.new_version(DID, "Test disease", {}, 1, "user")
+    store.append_event(DID, 2, {"i": 0})
+    path = store.version_dir(DID, 2) / "events.jsonl"
+    with open(path, "a", encoding="utf-8") as f:
+        f.write('{"i": 1, "se')  # a writer died mid-line
+    assert store.append_event(DID, 2, {"i": 2}) == 2
+    assert [(e["i"], e["seq"]) for e in store.events(DID, 2)] == [(0, 1), (2, 2)]
+
+
+def test_events_skip_an_undecodable_line(store):
+    store.new_version(DID, "Test disease", {}, 1, "user")
+    store.append_event(DID, 2, {"i": 0})
+    path = store.version_dir(DID, 2) / "events.jsonl"
+    with open(path, "a", encoding="utf-8") as f:
+        f.write("not json\n")
+    store.append_event(DID, 2, {"i": 1})
+    assert [e["i"] for e in store.events(DID, 2)] == [0, 1]

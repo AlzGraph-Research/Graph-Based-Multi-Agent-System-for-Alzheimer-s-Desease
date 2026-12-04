@@ -27,6 +27,9 @@ logger = logging.getLogger(__name__)
 
 LIVE = ("queued", "running")
 STOP_TIMEOUT_S = 10.0
+MAX_RUN_S = 45 * 60  # wall-clock cap on one worker process
+TIMED_OUT = ("The collection timed out after 45 minutes and was stopped. "
+             "Try again later or with fewer genes.")
 RUN_LIMIT_TEXT = "Today's run limit for the public demo is reached. Try again after 00:00 UTC."
 
 
@@ -49,6 +52,16 @@ def run_in_child(root: str, disease_id: str, version: int) -> None:
                     lambda e: store.append_event(disease_id, version, e))
 
 
+def _stop(proc, timeout: float = STOP_TIMEOUT_S) -> None:
+    """Terminate a worker process, killing it if it does not stop."""
+    if proc.is_alive():
+        proc.terminate()
+        proc.join(timeout)
+    if proc.is_alive():
+        proc.kill()
+        proc.join(timeout)
+
+
 def _run_inline(store: RunStore, disease_id: str, version: int) -> None:
     from alzgraph.pipeline.collect import collect_version
     collect_version(store, disease_id, version,
@@ -63,6 +76,7 @@ class CollectionQueue:
         self.mode = mode
         self.start_method = start_method
         self._target: Callable[[str, str, int], None] = run_in_child
+        self.max_run_s: float = MAX_RUN_S
         self._cv = threading.Condition()
         self._pending: deque[tuple[str, int]] = deque()
         self._current: tuple[str, int] | None = None
@@ -139,12 +153,8 @@ class CollectionQueue:
             self._stopping = True
             proc, thread = self._proc, self._thread
             self._cv.notify_all()
-        if proc is not None and proc.is_alive():
-            proc.terminate()
-            proc.join(timeout)
-            if proc.is_alive():
-                proc.kill()
-                proc.join(timeout)
+        if proc is not None:
+            _stop(proc, timeout)
         if thread is not None:
             thread.join(timeout)
         with self._cv:
@@ -153,11 +163,15 @@ class CollectionQueue:
     def _loop(self) -> None:
         while True:
             with self._cv:
-                while not self._pending and not self._stopping:
+                # wait for work, and for a run started elsewhere (run_next) to end
+                while (not self._pending or self._current is not None) and not self._stopping:
                     self._cv.wait()
                 if self._stopping:
                     return
-            self.run_next()
+            try:
+                self.run_next()
+            except Exception:  # noqa: BLE001 - the queue must outlive any one job
+                logger.exception("collection queue job crashed; the queue continues")
 
     def run_next(self) -> VersionMeta | None:
         """Run the oldest queued version now (in this thread) and return its final meta."""
@@ -165,11 +179,13 @@ class CollectionQueue:
             if not self._pending or self._current is not None:
                 return None
             did, v = self._current = self._pending.popleft()
-        started, reason = True, None
+        started, reason, error = True, None, None
         try:
             exitcode = self._execute(did, v)
             if exitcode is None:
                 started = False
+            elif exitcode == "timeout":
+                error = TIMED_OUT
             elif exitcode != 0:
                 reason = f"exit code {exitcode}"
         except Exception as e:
@@ -178,17 +194,35 @@ class CollectionQueue:
         finally:
             with self._cv:
                 self._current = None
+                self._cv.notify_all()
         if not started:
             return self.store.get(did, v)
         try:
-            self._settle(did, v, reason)
-        finally:
+            self._settle(did, v, reason, error)
+        except Exception:
+            logger.exception("collection of %s v%s could not be settled", did, v)
+            self._fail_quietly(did, v)
+        try:
             self.store.push_version(did, v)
+        except Exception:
+            logger.exception("collection of %s v%s could not be pushed", did, v)
         return self.store.get(did, v)
 
-    def _execute(self, did: str, v: int) -> int | None:
-        """Run the collection; return the worker's exit code (0 inline), or None when the
-        queue is stopping and the worker was not started."""
+    def _fail_quietly(self, did: str, v: int) -> None:
+        """Best effort: never leave a version live after its job ended."""
+        try:
+            meta = self.store.get(did, v)
+            if meta is not None and meta.status in LIVE:
+                meta.status, meta.finished_at = "failed", now_utc()
+                meta.error = "The collection worker stopped unexpectedly."
+                self.store.save(meta, push=False)
+        except Exception:
+            logger.exception("collection of %s v%s could not be marked failed", did, v)
+
+    def _execute(self, did: str, v: int) -> int | str | None:
+        """Run the collection; return the worker's exit code (0 inline), "timeout" when it
+        ran past `max_run_s` and was stopped, or None when the queue is stopping and the
+        worker was not started."""
         if self.mode is ProcessMode.INLINE:
             _run_inline(self.store, did, v)
             return 0
@@ -200,14 +234,21 @@ class CollectionQueue:
                 return None  # shutting down: leave it queued for the restart sweep
             self._proc = proc
             proc.start()
+        timed_out = False
         try:
-            proc.join()
+            proc.join(self.max_run_s)
+            if proc.is_alive():
+                timed_out = True
+                logger.error("collection of %s v%s ran past %.0f s; stopping it",
+                             did, v, self.max_run_s)
+                _stop(proc)
         finally:
             with self._cv:
                 self._proc = None
-        return proc.exitcode
+        return "timeout" if timed_out else proc.exitcode
 
-    def _settle(self, did: str, v: int, reason: str | None) -> None:
+    def _settle(self, did: str, v: int, reason: str | None,
+                error: str | None = None) -> None:
         """Make sure a version that left the worker is final and has a `finished` event."""
         meta = self.store.get(did, v)
         if meta is None:
@@ -215,6 +256,8 @@ class CollectionQueue:
         if meta.status in LIVE:
             if self._stopping:
                 meta.error = INTERRUPTED
+            elif error:
+                meta.error = error
             else:
                 meta.error = ("The collection worker stopped unexpectedly"
                               + (f" ({reason})." if reason else "."))
