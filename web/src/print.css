@@ -1,5 +1,18 @@
-/* Printing a report: only the article. Task 21 completes the PDF layout. */
+/* The report as a printed journal article (the "Download PDF" button and Ctrl+P). */
+.print-footer {
+  display: none;
+}
+
+@page {
+  size: A4;
+  margin: 20mm;
+}
+
 @media print {
+  html,
+  body {
+    background: #fff !important;
+  }
   .app-sidebar,
   .report-toc,
   .report-actions {
@@ -11,10 +24,67 @@
   }
   .report {
     display: block !important;
+    font-family: var(--font-serif), Georgia, 'Times New Roman', serif;
+    font-size: 10.5pt;
+    line-height: 1.45;
+    color: #000;
+  }
+  .report h1,
+  .report h2,
+  .report h3 {
+    break-after: avoid;
+  }
+  .report section {
+    margin-bottom: 1.2rem !important;
+  }
+  .report h1 {
+    font-size: 22pt !important;
+  }
+  .report h2 {
+    font-size: 15pt !important;
+  }
+  .report .overflow-x-auto {
+    overflow: visible !important;
   }
   .hypothesis-card,
   .journal-table,
-  figure {
+  figure,
+  .journal-table tr {
     break-inside: avoid;
+  }
+  figure img.print-graph {
+    display: block;
+    max-width: 100%;
+    max-height: 150mm;
+    margin: 0 auto;
+    object-fit: contain;
+  }
+  .references li {
+    break-inside: avoid;
+    overflow-wrap: anywhere;
+  }
+  .report a {
+    color: inherit !important;
+    text-decoration: none !important;
+  }
+  /* A printed reference carries its address, since a link cannot be clicked. */
+  .references a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 8pt;
+    color: #444;
+    word-break: break-all;
+    white-space: normal;
+  }
+  .print-footer {
+    display: block;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: -14mm;
+    text-align: center;
+    font-family: var(--font-serif), Georgia, serif;
+    font-size: 8pt;
+    font-style: italic;
+    color: #444;
   }
 }

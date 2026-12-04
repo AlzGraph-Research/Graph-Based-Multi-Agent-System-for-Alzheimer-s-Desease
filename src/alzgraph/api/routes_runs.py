@@ -4,6 +4,7 @@ import re
 from fastapi import APIRouter, HTTPException, Query, Request
 
 from alzgraph.app import queries
+from alzgraph.discovery.report import version_rows
 
 from . import serialize
 from .store import AGENTS
@@ -59,6 +60,12 @@ def build_router() -> APIRouter:
         default = store.default_version(did)
         return serialize.clean({"default_version": default.version if default else None,
                                 "versions": [v.to_dict() for v in store.versions(did)]})
+
+    @r.get("/runs/{did}/versions")
+    def versions(request: Request, did: str):
+        store = request.app.state.store
+        _disease(store, did)
+        return serialize.clean(version_rows(store.versions(did))[::-1])
 
     @r.get("/runs/{did}/v/{n}")
     def version(request: Request, did: str, n: int):

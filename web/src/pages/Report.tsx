@@ -6,6 +6,7 @@ import { useEventStream } from '@/api/sse'
 import { useApi } from '@/api/useApi'
 import { Notice } from '@/components/Notice'
 import { ProgressTimeline } from '@/components/ProgressTimeline'
+import { swapGraphsForImages } from '@/components/CytoGraph'
 import { Blocks } from '@/components/report/Blocks'
 import { sectionAnchor } from '@/components/report/anchors'
 import { Toc } from '@/components/report/Toc'
@@ -84,6 +85,15 @@ function ReportView({ doc, report, back }: { doc: DiscoveryDoc; report: ReportDo
   const reranked = doc.result?.decision?.action === 'rerank_degree_normalised'
   const why = reranked ? ' (chosen by the Orchestrator)' : f.method ? '' : ' (best by evaluation)'
   const method = used ? `${GENE_METHOD_NAMES[used] ?? used}${why}` : 'best by evaluation'
+  // Graphs become images while the page prints, whether by the button or by Ctrl+P.
+  useEffect(() => {
+    let restore: (() => void) | null = null
+    const before = () => { restore ??= swapGraphsForImages() }
+    const after = () => { restore?.(); restore = null }
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => { window.removeEventListener('beforeprint', before); after() }
+  }, [])
   const nCards = doc.result?.cards.length
 
   return (
@@ -100,7 +110,7 @@ function ReportView({ doc, report, back }: { doc: DiscoveryDoc; report: ReportDo
             REPORT · {report.disease_name.toUpperCase()} · {report.disease_id} · VERSION {report.version}
           </div>
           <h1 className="mt-1 font-serif text-[2.1rem] leading-tight font-semibold">{report.title}</h1>
-          <p className="mt-2 font-serif text-[0.98rem] text-ink-muted italic">{report.in_silico || IN_SILICO_LINE}</p>
+          <p className="report-in-silico mt-2 font-serif text-[0.98rem] text-ink-muted italic">{report.in_silico || IN_SILICO_LINE}</p>
           <p className="mt-3 text-[0.8rem] leading-relaxed text-ink">
             <span className="text-ink-muted">Focus: </span>
             {f.keywords.length ? <>keywords <b className="font-semibold">{f.keywords.join(', ')}</b></> : 'no keywords'}
@@ -115,6 +125,10 @@ function ReportView({ doc, report, back }: { doc: DiscoveryDoc; report: ReportDo
                className="report-actions inline-flex h-8 items-center rounded-sm border border-rule bg-white px-3 font-medium text-primary hover:bg-panel">
               Download Markdown
             </a>
+            <button type="button" onClick={() => window.print()}
+                    className="report-actions inline-flex h-8 cursor-pointer items-center rounded-sm border border-rule bg-white px-3 font-medium text-primary hover:bg-panel">
+              Download PDF
+            </button>
           </div>
         </header>
 
@@ -126,6 +140,7 @@ function ReportView({ doc, report, back }: { doc: DiscoveryDoc; report: ReportDo
             <Blocks blocks={s.blocks} refs={refs} bullets={s.id === 'limitations'} />
           </section>
         ))}
+        <footer className="print-footer">{report.in_silico || IN_SILICO_LINE}</footer>
       </article>
     </div>
   )

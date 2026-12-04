@@ -145,7 +145,9 @@ def test_version_rows():
                                         auroc=None)])
     assert rows[1] == {"version": 2, "trigger": "fetch_more",
                        "changed": "refresh=False→True, seed_min_score=0.3→0.5",
-                       "nodes": 30, "edges": 60, "seeds": 12, "best_auroc": None}
+                       "nodes": 30, "edges": 60, "seeds": 12, "best_auroc": None,
+                       "status": "done", "created_at": "2026-12-04T00:00:00+00:00",
+                       "counts": {"nodes": 30, "edges": 60, "seeds": 12, "pathways": 2}}
 
 
 def test_references_use_live_search_papers(tiny_kb):

@@ -44,6 +44,24 @@ const STYLE: cytoscape.StylesheetJson = [
   },
 ]
 
+const live = new Map<HTMLElement, cytoscape.Core>()
+
+/** Replace every drawn graph by a PNG of it (the canvas does not reach the printed page) and
+ *  return the function that puts the live graphs back. */
+export function swapGraphsForImages(): () => void {
+  const undo: (() => void)[] = []
+  live.forEach((cy, box) => {
+    const img = document.createElement('img')
+    img.src = cy.png({ full: true, scale: 2, bg: '#ffffff' })
+    img.alt = box.getAttribute('aria-label') ?? ''
+    img.className = 'print-graph'
+    box.after(img)
+    box.style.display = 'none'
+    undo.push(() => { img.remove(); box.style.display = '' })
+  })
+  return () => undo.forEach((f) => f())
+}
+
 /** Start every node on a circle in the order the API sent them, so `cose` (with
  *  `randomize: false`) lays out the same graph the same way every time. */
 function elementsOf(g: Cytoscape, centre?: string): cytoscape.ElementDefinition[] {
@@ -98,7 +116,8 @@ export function CytoGraph({ elements, centre, onSelect, height = 480, zoom = tru
     cy.on('tap', 'node', (e) => select.current?.(e.target.id(), e.target.data('kind') as NodeKind))
     cy.on('mouseover', 'node', () => { container.style.cursor = 'pointer' })
     cy.on('mouseout', 'node', () => { container.style.cursor = '' })
-    return () => cy.destroy()
+    live.set(container, cy)
+    return () => { live.delete(container); cy.destroy() }
   }, [elements, centre, zoom])
 
   return (

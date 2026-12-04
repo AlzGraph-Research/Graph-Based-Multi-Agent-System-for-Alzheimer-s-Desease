@@ -41,4 +41,17 @@ describe('Report', () => {
     await act(async () => releaseB(new Response(JSON.stringify(doc('bbb', 'Report B')))))
     expect(await screen.findByRole('heading', { name: 'Report B' })).toBeTruthy()
   })
+
+  it('prints the report from the Download PDF button', async () => {
+    const print = vi.fn()
+    vi.stubGlobal('print', print)
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(doc('aaa', 'Report A'))))))
+    render(
+      <MemoryRouter initialEntries={['/reports/aaa']}>
+        <Routes><Route path="/reports/:discoveryId" element={<Report />} /></Routes>
+      </MemoryRouter>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Download PDF' }))
+    expect(print).toHaveBeenCalledOnce()
+  })
 })

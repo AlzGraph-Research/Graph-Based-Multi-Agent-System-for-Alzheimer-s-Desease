@@ -44,7 +44,8 @@ class ReportDoc(BaseModel):
 
 
 def version_rows(versions: list[VersionMeta]) -> list[dict]:
-    """One row per version for the Versions table."""
+    """One row per version: the report's Versions table shows some of the columns, the
+    versions endpoint all of them."""
     rows = []
     for v in versions:
         c = v.counts or {}
@@ -52,7 +53,8 @@ def version_rows(versions: list[VersionMeta]) -> list[dict]:
                      "changed": ", ".join(f"{k}={old}→{new}"
                                           for k, (old, new) in sorted(v.changed.items())),
                      "nodes": c.get("nodes"), "edges": c.get("edges"), "seeds": c.get("seeds"),
-                     "best_auroc": v.best_auroc})
+                     "best_auroc": v.best_auroc, "status": v.status, "counts": v.counts,
+                     "created_at": v.created_at})
     return rows
 
 
