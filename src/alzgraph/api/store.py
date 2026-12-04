@@ -18,8 +18,8 @@ AGENTS = ("opentargets", "string", "pathways", "pubmed")
 Status = Literal["queued", "running", "done", "failed"]
 INTERRUPTED = "interrupted by a server restart"
 KB_CACHE_SIZE = 4
-DISCOVERY_SUMMARY = ("id", "disease_id", "version", "status", "query", "created_at",
-                     "finished_at", "error")
+DISCOVERY_SUMMARY = ("id", "disease_id", "disease_name", "version", "focus", "status",
+                     "created_at", "finished_at", "error")
 
 
 class Remote(Protocol):
@@ -263,7 +263,8 @@ class RunStore:
         docs = [d for d in self._all_discoveries()
                 if disease_id is None or d.get("disease_id") == disease_id]
         docs.sort(key=lambda d: d.get("created_at", ""), reverse=True)
-        return [{k: d[k] for k in DISCOVERY_SUMMARY if k in d} for d in docs]
+        return [{**{k: d[k] for k in DISCOVERY_SUMMARY if k in d},
+                 "n_cards": len((d.get("result") or {}).get("cards", []))} for d in docs]
 
     # -- counters -----------------------------------------------------------------
     @property

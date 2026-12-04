@@ -67,6 +67,11 @@ def test_discoveries_and_counters(store):
     assert [d["id"] for d in store.discoveries()] == ["b", "a"]
     assert [d["id"] for d in store.discoveries(DID)] == ["a"]
     assert "big" not in store.discoveries()[0]
+    assert store.discoveries()[0]["n_cards"] == 0
+    store.save_discovery({"id": "c", "disease_id": DID, "created_at": "2026-01-03",
+                          "focus": {"n_cards": 2}, "result": {"cards": [{}, {}]}})
+    top = store.discoveries()[0]
+    assert top["n_cards"] == 2 and top["focus"] == {"n_cards": 2}
     assert store.counter("runs", "2026-01-01") == 0
     assert store.incr("runs", "2026-01-01") == 1 and store.incr("runs", "2026-01-01") == 2
 

@@ -47,7 +47,6 @@ def _session_id(value: str | None) -> str:
 
 def build_router() -> APIRouter:
     r = APIRouter(prefix="/api")
-    sessions = Sessions()
 
     @r.post("/ask")
     def ask(request: Request, body: AskBody, x_session_id: str | None = Header(None)):
@@ -56,13 +55,15 @@ def build_router() -> APIRouter:
         _done(state.store, body.disease_id, body.version)
         llm = state.llm_factory() if state.llm_factory else None
         kb = state.store.kb(body.disease_id, body.version)
-        return handle_question(body.question, sessions.get(sid), state.limits.gate, kb, llm)
+        return handle_question(body.question, state.sessions.get(sid), state.limits.gate,
+                               kb, llm)
 
     @r.get("/limits")
     def limits(request: Request, x_session_id: str | None = Header(None)):
         sid = _session_id(x_session_id)
-        lim = request.app.state.limits
-        return {"session_remaining": lim.gate.session_remaining(sessions.get(sid)),
+        state = request.app.state
+        lim = state.limits
+        return {"session_remaining": lim.gate.session_remaining(state.sessions.get(sid)),
                 "questions_remaining": lim.questions.remaining(),
                 "runs_remaining": lim.runs.remaining()}
 
