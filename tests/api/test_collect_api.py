@@ -77,6 +77,8 @@ def test_post_run_daily_limit_429(app, c):
 def test_post_run_validates_body(c):
     assert c.post("/api/runs", json={**BODY, "disease_id": "../etc"}).status_code == 422
     assert c.post("/api/runs", json={**BODY, "disease_id": "a" * 65}).status_code == 422
+    for bad in (".", "a.b", "C:x", "_x", "MONDO_1\n"):
+        assert c.post("/api/runs", json={**BODY, "disease_id": bad}).status_code == 422, bad
     assert c.post("/api/runs", json={**BODY, "disease_name": "x" * 201}).status_code == 422
     assert c.post("/api/runs", json={**BODY, "disease_name": ""}).status_code == 422
 

@@ -10,7 +10,7 @@ from alzgraph.discovery.report import ReportDoc, report_markdown
 from alzgraph.discovery.schemas import Focus
 
 from .routes_ask import _session_id
-from .routes_runs import DISEASE_ID, _done
+from .routes_runs import _done, valid_disease_id
 from .sse import event_stream
 
 DISCOVERY_ID = re.compile(r"^[a-f0-9]{32}$")
@@ -46,7 +46,7 @@ def build_router() -> APIRouter:
 
     @r.get("/discoveries")
     def listing(request: Request, disease_id: str | None = None):
-        if disease_id is not None and not DISEASE_ID.match(disease_id):
+        if disease_id is not None and not valid_disease_id(disease_id):
             raise HTTPException(404, "unknown disease")
         return request.app.state.store.discoveries(disease_id)
 

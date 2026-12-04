@@ -92,7 +92,8 @@ def test_unknown_version_404_and_not_done_409(client, store):
 
 @pytest.mark.parametrize("path", [
     "/api/runs/..%2F..%2Fx", "/api/runs/../v/1", "/api/runs/..", "/api/runs/..%2F..%2Fx/v/1",
-    "/api/runs/%2e%2e/v/1", "/api/runs/a%00b/v/1", "/api/runs/%2e%2e%5c%2e%2e/v/1"])
+    "/api/runs/%2e%2e/v/1", "/api/runs/a%00b/v/1", "/api/runs/%2e%2e%5c%2e%2e/v/1",
+    "/api/runs/./v/1", "/api/runs/C:x/v/1", "/api/runs/MONDO_TEST%0A/v/1"])
 def test_traversal_is_404(client, path):
     assert client.get(path).status_code == 404
 
@@ -111,3 +112,12 @@ def test_spa_fallback_serves_index(cfg, store, tmp_path):
     assert "spa" in c.get("/").text
     r = c.get("/api/nope")
     assert r.status_code == 404 and "detail" in r.json()
+
+
+@pytest.mark.parametrize("did,ok", [
+    ("MONDO_0004975", True), ("EFO_0000249", True), ("Orphanet_399", True), ("a-b", True),
+    (".", False), ("a.b", False), ("C:x", False), ("_x", False), ("-x", False),
+    ("x\n", False), ("a" * 64, True), ("a" * 65, False)])
+def test_disease_id_rule(did, ok):
+    from alzgraph.api.routes_runs import valid_disease_id
+    assert valid_disease_id(did) is ok

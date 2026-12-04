@@ -5,14 +5,14 @@ from functools import lru_cache
 import requests
 from fastapi import APIRouter, Header, HTTPException, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.sources import opentargets
 
 from . import serialize
-from .routes_runs import DISEASE_ID, _version
+from .routes_runs import _version, valid_disease_id
 from .sse import event_stream
 from .worker import RunLimitReached
 
@@ -25,8 +25,16 @@ SEARCH_DOWN = "Open Targets could not be reached. Try the search again in a mome
 
 
 class RunBody(BaseModel):
-    disease_id: str = Field(pattern=DISEASE_ID.pattern)
+    disease_id: str
     disease_name: str = Field(min_length=1, max_length=200)
+
+    @field_validator("disease_id")
+    @classmethod
+    def _id(cls, v: str) -> str:
+        if not valid_disease_id(v):
+            raise ValueError("disease_id must be 1-64 letters, digits, '_' or '-', "
+                             "starting with a letter or digit")
+        return v
 
 
 @lru_cache(maxsize=SEARCH_CACHE_SIZE)
@@ -63,8 +71,6 @@ def build_router() -> APIRouter:
 
     @r.post("/runs")
     def start(request: Request, body: RunBody):
-        if ".." in body.disease_id:
-            raise HTTPException(422, "invalid disease id")
         try:
             meta, created = request.app.state.collect.enqueue(
                 body.disease_id, body.disease_name.strip(), CollectSettings(), None, "user",

@@ -8,11 +8,17 @@ from alzgraph.app import queries
 from . import serialize
 from .store import AGENTS
 
-DISEASE_ID = re.compile(r"^[A-Za-z0-9_:.-]{1,64}$")
+# Open Targets ids use "_" (MONDO_0004975, EFO_0000249, Orphanet_399); "." and ":" are
+# refused because they can name other paths ("." is runs/, "C:x" is a Windows drive path).
+DISEASE_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
+
+
+def valid_disease_id(did: str) -> bool:
+    return DISEASE_ID.fullmatch(did) is not None
 
 
 def _disease(store, did: str) -> None:
-    if not DISEASE_ID.match(did) or ".." in did or not store.versions(did):
+    if not valid_disease_id(did) or not store.versions(did):
         raise HTTPException(404, "unknown disease")
 
 
