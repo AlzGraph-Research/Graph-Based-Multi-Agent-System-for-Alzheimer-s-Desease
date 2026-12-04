@@ -7,7 +7,7 @@ export function Shell() {
   const { error } = useRun()
   return (
     <div className="flex min-h-screen bg-background text-ink">
-      <aside className="sticky top-0 h-screen w-[260px] shrink-0 overflow-y-auto border-r border-rule bg-panel">
+      <aside className="app-sidebar sticky top-0 h-screen w-[260px] shrink-0 overflow-y-auto border-r border-rule bg-panel">
         <Sidebar />
       </aside>
       <main className="min-w-0 flex-1">

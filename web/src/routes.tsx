@@ -1,8 +1,10 @@
 import type { RouteObject } from 'react-router'
 import { Shell } from '@/layout/Shell'
+import { Discover } from '@/pages/Discover'
 import { Home } from '@/pages/Home'
-import { LazyAgentPage, LazyGraphPage } from '@/pages/lazy'
+import { LazyAgentPage, LazyGraphPage, LazyReport } from '@/pages/lazy'
 import { Placeholder } from '@/pages/Placeholder'
+import { Reports } from '@/pages/Reports'
 import { RunProvider } from '@/state/run'
 
 export const routes: RouteObject[] = [
@@ -16,9 +18,9 @@ export const routes: RouteObject[] = [
       { index: true, element: <Home /> },
       { path: 'collect/:agent', element: <LazyAgentPage /> },
       { path: 'graph', element: <LazyGraphPage /> },
-      { path: 'discover', element: <Placeholder /> },
-      { path: 'reports', element: <Placeholder /> },
-      { path: 'reports/:discoveryId', element: <Placeholder /> },
+      { path: 'discover', element: <Discover /> },
+      { path: 'reports', element: <Reports /> },
+      { path: 'reports/:discoveryId', element: <LazyReport /> },
       { path: 'ask', element: <Placeholder /> },
       { path: '*', element: <Placeholder eyebrow="404" title="Page not found" /> },
     ],

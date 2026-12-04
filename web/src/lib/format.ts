@@ -4,6 +4,17 @@
 export const IN_SILICO_LINE =
   'These are in-silico hypotheses from a knowledge graph, not clinical findings.'
 
+/** Mirrors alzgraph.discovery.report.LITERATURE_LABEL: papers that get no citation number. */
+export const RETRIEVED_LABEL = 'retrieved literature (not reviewed by the Critic)'
+
+/** Readable names of the gene ranking methods a discovery can use. */
+export const GENE_METHOD_NAMES: Record<string, string> = {
+  rwr: 'Random walk with restart',
+  rwr_degnorm: 'Degree-normalised RWR',
+  sp: 'Shortest paths',
+  aa: 'Adamic-Adar link prediction',
+}
+
 /** Integers with thousands separators; other numbers to `digits` significant places. */
 export function fmt(v: string | number | null | undefined, digits = 3): string {
   if (v === null || v === undefined || v === '') return '–'

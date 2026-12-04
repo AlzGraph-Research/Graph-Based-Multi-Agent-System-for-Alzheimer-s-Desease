@@ -1,0 +1,20 @@
+/* Printing a report: only the article. Task 21 completes the PDF layout. */
+@media print {
+  .app-sidebar,
+  .report-toc,
+  .report-actions {
+    display: none !important;
+  }
+  main > div {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .report {
+    display: block !important;
+  }
+  .hypothesis-card,
+  .journal-table,
+  figure {
+    break-inside: avoid;
+  }
+}

@@ -5,6 +5,7 @@ import { Notice } from '@/components/Notice'
 // while the shell stays on screen.
 const AgentPage = lazy(() => import('./AgentPage').then((m) => ({ default: m.AgentPage })))
 const GraphPage = lazy(() => import('./GraphPage').then((m) => ({ default: m.GraphPage })))
+const Report = lazy(() => import('./Report').then((m) => ({ default: m.Report })))
 
 const fallback = <Notice>Loading…</Notice>
 
@@ -14,4 +15,8 @@ export function LazyAgentPage() {
 
 export function LazyGraphPage() {
   return <Suspense fallback={fallback}><GraphPage /></Suspense>
+}
+
+export function LazyReport() {
+  return <Suspense fallback={fallback}><Report /></Suspense>
 }

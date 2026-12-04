@@ -3,7 +3,9 @@ import type { GeneDetail, PathwayDetail } from '@/api/types'
 import { useApi } from '@/api/useApi'
 import { ExternalLink } from '@/components/ExternalLink'
 import { Notice } from '@/components/Notice'
-import { fmt, fmtP, isReactome, openTargetsUrl, pubmedUrl, reactomeUrl } from '@/lib/format'
+import {
+  fmt, fmtP, isReactome, openTargetsUrl, pubmedUrl, reactomeUrl, RETRIEVED_LABEL,
+} from '@/lib/format'
 import { useRun } from '@/state/run'
 
 export type Selection = { kind: 'gene' | 'pathway'; id: string }
@@ -21,8 +23,6 @@ const PATHWAY_METHODS: Record<string, string> = {
   sp_mean: 'Mean shortest-path closeness',
   aa_mean: 'Mean Adamic-Adar',
 }
-
-const RETRIEVED_LABEL = 'retrieved literature (not reviewed by the Critic)'
 
 /** Side panel with the details of one gene or pathway of the selected run. Gene and pathway
  *  names inside it are buttons that move the panel to that gene or pathway. */

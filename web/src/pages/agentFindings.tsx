@@ -8,10 +8,9 @@ import { ExternalLink } from '@/components/ExternalLink'
 import { Figure } from '@/components/Figure'
 import { GraphLegend } from '@/components/GraphLegend'
 import { JournalTable, type Column } from '@/components/JournalTable'
-import { fmt, isReactome, pubmedUrl, reactomeUrl } from '@/lib/format'
+import { fmt, isReactome, pubmedUrl, reactomeUrl, RETRIEVED_LABEL } from '@/lib/format'
 
 const TABLE_ROWS = 50
-const RETRIEVED_LABEL = 'retrieved literature (not reviewed by the Critic)'
 
 export function AgentFindings({ agent, page }: { agent: AgentName; page: AgentPage }) {
   switch (agent) {
