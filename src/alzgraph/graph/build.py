@@ -11,7 +11,9 @@ def ot_score(G, n):
     return G.nodes[n].get("ot_score") or 0.0
 
 
-def build_graph(ot, st, rc, pm):
+def build_graph(ot, st, rc, pm, kegg=None):
+    """`kegg` (optional) adds KEGG pathways next to Reactome's; every pathway node and
+    gene-pathway edge carries its `source`."""
     disease_id, disease_name = ot["disease"]["id"], ot["disease"]["name"]
     G = nx.Graph(disease_id=disease_id, disease_name=disease_name, built_at=now_utc(),
                  n_disease_papers=pm["n_disease_papers"])
@@ -47,12 +49,18 @@ def build_graph(ot, st, rc, pm):
                    channel_scores=e["channel_scores"])
 
     for p in rc["pathways"]:
-        G.add_node(p["pathway_id"], node_type="pathway", name=p["name"],
+        G.add_node(p["pathway_id"], node_type="pathway", source="reactome", name=p["name"],
                    in_disease=p["in_disease"], n_network_genes=p["n_genes"])
-    for r in rc["records"]:
-        gene = alias.get(r["symbol"], r["symbol"])
-        if gene in G:
-            G.add_edge(gene, r["pathway_id"], edge_type="gene_pathway", source="reactome", weight=1.0)
+    if kegg is not None:
+        for p in kegg["pathways"]:
+            G.add_node(p["pathway_id"], node_type="pathway", source="kegg", name=p["name"],
+                       category=p.get("category"), n_network_genes=p["n_genes"])
+    for src, recs in (("reactome", rc["records"]), ("kegg", (kegg or {}).get("records", []))):
+        for r in recs:
+            gene = alias.get(r["symbol"], r["symbol"])
+            if gene in G and r["pathway_id"] in G:
+                G.add_edge(gene, r["pathway_id"], edge_type="gene_pathway", source=src,
+                           weight=1.0)
 
     for r in pm["records"]:
         gene = alias.get(r["symbol"], r["symbol"])

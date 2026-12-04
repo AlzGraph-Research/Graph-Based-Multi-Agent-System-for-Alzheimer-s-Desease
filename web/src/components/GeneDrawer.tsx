@@ -4,7 +4,7 @@ import { useApi } from '@/api/useApi'
 import { ExternalLink } from '@/components/ExternalLink'
 import { Notice } from '@/components/Notice'
 import {
-  fmt, fmtP, GENE_METHOD_NAMES, isReactome, openTargetsUrl, pubmedUrl, reactomeUrl, RETRIEVED_LABEL,
+  fmt, fmtP, GENE_METHOD_NAMES, openTargetsUrl, pathwayLink, pubmedUrl, RETRIEVED_LABEL,
 } from '@/lib/format'
 import { useRun } from '@/state/run'
 
@@ -135,14 +135,17 @@ function GeneView({ d, onSelect }: { d: GeneDetail; onSelect: (s: Selection) => 
       <Section title={`Pathways (${d.pathways.length})`}>
         {d.pathways.length === 0 ? <p className="text-ink-muted">No pathway membership.</p> : (
           <ul className="max-h-48 space-y-0.5 overflow-y-auto">
-            {d.pathways.map((p) => (
-              <li key={p.id}>
-                <Pick s={{ kind: 'pathway', id: p.id }} onSelect={onSelect}>{p.name}</Pick>
-                {isReactome(p.id) && (
-                  <> <ExternalLink href={reactomeUrl(p.id)} className="text-[0.72rem] text-ink-muted">{p.id} ↗</ExternalLink></>
-                )}
-              </li>
-            ))}
+            {d.pathways.map((p) => {
+              const link = pathwayLink(p.id)
+              return (
+                <li key={p.id}>
+                  <Pick s={{ kind: 'pathway', id: p.id }} onSelect={onSelect}>{p.name}</Pick>
+                  {link && (
+                    <> <ExternalLink href={link.href} className="text-[0.72rem] text-ink-muted">{p.id} ↗</ExternalLink></>
+                  )}
+                </li>
+              )
+            })}
           </ul>
         )}
       </Section>
@@ -167,6 +170,7 @@ function GeneView({ d, onSelect }: { d: GeneDetail; onSelect: (s: Selection) => 
 function PathwayView({ d, onSelect }: { d: PathwayDetail; onSelect: (s: Selection) => void }) {
   // The project's rule: a pathway is "known" when enriched in seeds (p < 0.05) with >= 2 seed members.
   const known = d.p_value < 0.05 && d.seeds.length >= 2
+  const link = pathwayLink(d.id)
   return (
     <div className="text-[0.84rem]">
       <h2 className="font-serif text-[1.4rem] leading-tight font-semibold">{d.name}</h2>
@@ -176,8 +180,8 @@ function PathwayView({ d, onSelect }: { d: PathwayDetail; onSelect: (s: Selectio
         <Tag>{d.seeds.length} seeds</Tag>
       </div>
       <p className="mt-3">
-        {isReactome(d.id) ? <ExternalLink href={reactomeUrl(d.id)}>Reactome: {d.id} ↗</ExternalLink>
-                          : <span className="text-ink-muted">{d.id}</span>}
+        {link ? <ExternalLink href={link.href}>{link.source}: {d.id} ↗</ExternalLink>
+              : <span className="text-ink-muted">{d.id}</span>}
       </p>
       <p className="mt-2 text-ink-muted">
         Seed enrichment: p = {fmtP(d.p_value)}, q = {fmtP(d.q_value)}

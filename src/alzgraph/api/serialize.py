@@ -6,6 +6,7 @@ import networkx as nx
 from alzgraph import config
 from alzgraph.agents.kb import KnowledgeBase
 from alzgraph.snapshot import _jsonable
+from alzgraph.sources.kegg import without_any_pathway
 
 PAGE_ROWS = 50
 STRING_GRAPH_NODES = 80
@@ -106,7 +107,8 @@ def _pathways(kb, sources, settings):
         by_source[source(p)] = by_source.get(source(p), 0) + 1
     return {
         "summary": [_item(f"Pathways ({s})", n) for s, n in sorted(by_source.items())]
-                   + [_item("Genes without pathways", len(rc.get("genes_without_pathways", [])))],
+                   + [_item("Genes without pathways",
+                            len(without_any_pathway(rc, sources.get("kegg"))))],
         "table": [{"pathway_id": p, "name": kb.G.nodes[p].get("name") or p,
                    "size": len(kb.A.members[p]), "source": source(p)}
                   for p in pids[:PAGE_ROWS]],

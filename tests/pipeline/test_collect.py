@@ -10,9 +10,10 @@ from alzgraph.pipeline.collect import collect_version
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.snapshot import load_snapshot
 
-from tests.conftest import DID
+from tests.conftest import DID, tiny_kegg
 
-SOURCE_FILES = ["opentargets.json", "string.json", "reactome.json", "pubmed_counts.json"]
+SOURCE_FILES = ["opentargets.json", "string.json", "reactome.json", "kegg.json",
+                "pubmed_counts.json"]
 
 
 @pytest.fixture
@@ -39,6 +40,11 @@ def fake_steps(monkeypatch, tiny_work, calls):
         calls["pathways"] = refresh
         return _copy("reactome.json", work)
 
+    def kg(st_data, work, refresh):
+        calls["kegg"] = refresh
+        write_json(work / "kegg.json", tiny_kegg())
+        return tiny_kegg()
+
     def pm(ot_data, st_data, work, refresh):
         calls["pubmed"] = refresh
         return _copy("pubmed_counts.json", work)
@@ -50,7 +56,7 @@ def fake_steps(monkeypatch, tiny_work, calls):
         return data
 
     for name, fn in [("step_opentargets", ot), ("step_string", st), ("step_reactome", rc),
-                     ("step_pubmed", pm), ("fetch_evidence", ev)]:
+                     ("step_kegg", kg), ("step_pubmed", pm), ("fetch_evidence", ev)]:
         monkeypatch.setattr(collect, name, fn)
 
 
@@ -77,7 +83,7 @@ def test_collect_tiny_run_done_with_counts(store, fake_steps, calls):
     assert out.status == "done", out.error
     assert out.error is None and out.finished_at
     assert out.agents == {a: "done" for a in AGENTS}
-    assert out.counts["seeds"] == 12 and out.counts["pathways"] == 2
+    assert out.counts["seeds"] == 12 and out.counts["pathways"] == 4
     assert out.counts["nodes"] > 0 and out.counts["edges"] > 0
     assert store.get(DID, meta.version).to_dict() == out.to_dict()
 
@@ -99,8 +105,11 @@ def test_collect_tiny_run_done_with_counts(store, fake_steps, calls):
     assert agent_done["opentargets"]["counts"]["seeds"] == 12
     assert agent_done["string"]["counts"] == {"nodes": 21, "edges": 34, "seeds": 12,
                                               "partners": 9}
-    assert agent_done["pathways"]["counts"]["pathways"] == 2
-    assert agent_done["pathways"]["counts"]["memberships"] == 14
+    assert agent_done["pathways"]["counts"] == {
+        "reactome_pathways": 2, "reactome_memberships": 14, "kegg_pathways": 2,
+        "kegg_memberships": 6, "kegg_disease_maps_excluded": 1, "genes_without_pathways": 0}
+    assert "KEGG" in agent_done["pathways"]["message"]
+    assert snap.sources["kegg"] == tiny_kegg()
     assert agent_done["pubmed"]["counts"]["with_comentions"] == 21
     assert all(isinstance(e["message"], str) and e["message"] for e in agent_done.values())
 
@@ -304,3 +313,43 @@ def test_step_left_out_without_parent_fails_clearly(store, fake_steps, monkeypat
     assert out.status == "failed"
     assert "no parent" in out.error and "opentargets" in out.error
     assert calls == {}
+
+
+def test_collect_without_kegg_leaves_it_out(store, fake_steps, calls):
+    work = store.work_dir(DID)
+    write_json(work / "kegg.json", tiny_kegg())  # stale file from an earlier version
+    out, events = _run(store, _new(store, include_kegg=False))
+    assert out.status == "done", out.error
+    assert "kegg" not in calls and out.counts["pathways"] == 2
+    snap = load_snapshot(store.snapshot_path(DID, out.version))
+    assert "kegg" not in snap.sources
+    raw = store.version_dir(DID, out.version) / "raw"
+    assert "kegg.json" not in {p.name for p in raw.iterdir()}
+    done = next(e for e in events if e["type"] == "agent" and e["agent"] == "pathways"
+                and e["status"] == "done")
+    assert done["counts"] == {"reactome_pathways": 2, "reactome_memberships": 14,
+                              "genes_without_pathways": 0}
+
+
+def test_kegg_failure_fails_the_pathways_agent(store, fake_steps, monkeypatch):
+    def down(st_data, work, refresh):
+        raise RuntimeError("KEGG request failed: https://rest.kegg.jp/list/hsa (no route)")
+
+    monkeypatch.setattr(collect, "step_kegg", down)
+    out, _ = _run(store, _new(store))
+    assert out.status == "failed" and "KEGG" in out.error
+    assert out.agents["pathways"] == "failed" and out.agents["pubmed"] == "queued"
+
+
+def test_unplanned_pathways_agent_reuses_parent_kegg(store, fake_steps, monkeypatch, calls):
+    first, _ = _run(store, _new(store))
+    child = store.new_version(DID, "Test disease", first.settings, parent=first.version,
+                              trigger="fetch_more")
+    monkeypatch.setattr(collect, "plan_steps",
+                        lambda meta, parent: set(collect.STEPS) - {"pathways"})
+    calls.clear()
+    out, _ = _run(store, child)
+    assert out.status == "done", out.error
+    assert "pathways" not in calls and "kegg" not in calls
+    snap = load_snapshot(store.snapshot_path(DID, out.version))
+    assert snap.sources["kegg"] == tiny_kegg()

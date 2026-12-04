@@ -70,3 +70,15 @@ def test_sparse_ppi_and_low_pathway_coverage_fail(tiny):
     assert not by["ppi_density"].passed and by["ppi_density"].metrics["median_degree"] == 1
     assert not by["pathway_coverage"].passed
     assert by["literature_coverage"].passed
+
+
+def test_pathway_coverage_counts_kegg_membership(tiny_work):
+    from tests.conftest import tiny_kegg
+    sources = {n: read_json(tiny_work / f"{n}.json")
+               for n in ("opentargets", "string", "reactome", "pubmed_counts")}
+    args = (sources["opentargets"], sources["string"], sources["reactome"],
+            sources["pubmed_counts"])
+    G0 = build_graph(*args)
+    G1 = build_graph(*args, kegg=tiny_kegg())
+    cov = lambda G: _by_name(sufficiency(sources, G, analyze(G)))["pathway_coverage"]  # noqa: E731
+    assert cov(G1).metrics["covered"] == cov(G0).metrics["covered"] + 4  # S10, S11, P3, P4: KEGG only

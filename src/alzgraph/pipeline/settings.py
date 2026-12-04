@@ -20,7 +20,7 @@ class CollectSettings:
     max_seeds: int = MAX_SEEDS
     partners_per_seed: int = PARTNERS_PER_SEED
     string_min_score: int = STRING_MIN_SCORE
-    include_kegg: bool = True     # stored only; used from the KEGG step onwards
+    include_kegg: bool = True     # the pathways agent also fetches KEGG (web platform only)
     papers_per_gene: int = PAPERS_PER_GENE
 
     def to_dict(self) -> dict:

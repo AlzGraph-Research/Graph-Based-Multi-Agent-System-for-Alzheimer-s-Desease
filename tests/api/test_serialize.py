@@ -64,3 +64,25 @@ def test_string_graph_caps_seeds_and_fills_with_their_partners():
     assert len(g["nodes"]) == STRING_GRAPH_NODES
     kinds = {n["data"]["id"]: n["data"]["kind"] for n in g["nodes"]}
     assert kinds["P00_1"] == "novel"
+
+
+def test_pathways_page_shows_source_per_pathway(tiny_work, tmp_path):
+    from alzgraph.agents.kb import KnowledgeBase
+    from alzgraph.api.serialize import agent_page
+    from alzgraph.io import read_json, write_json
+    from alzgraph.snapshot import export_snapshot, load_snapshot
+    from tests.conftest import tiny_kegg
+
+    kegg = tiny_kegg()
+    kegg["records"].append({"symbol": "Z9", "pathway_id": "hsa04010"})  # not in the network
+    write_json(tiny_work / "kegg.json", kegg)
+    rc = read_json(tiny_work / "reactome.json")
+    rc["genes_without_pathways"] = ["P3", "P7"]  # P3 is in a KEGG pathway
+    write_json(tiny_work / "reactome.json", rc)
+    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out"))
+    page = agent_page(KnowledgeBase.from_snapshot(snap), snap.sources, "pathways")
+    sources = {r["pathway_id"]: r["source"] for r in page["table"]}
+    assert sources == {"R-HSA-1": "reactome", "R-HSA-2": "reactome", "hsa04010": "kegg"}
+    summary = {s["label"]: s["value"] for s in page["summary"]}
+    assert summary == {"Pathways (kegg)": 1, "Pathways (reactome)": 2,
+                       "Genes without pathways": 1}

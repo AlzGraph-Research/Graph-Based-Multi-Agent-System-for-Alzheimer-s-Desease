@@ -16,6 +16,7 @@ from alzgraph.pipeline.gates import sufficiency
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.ranking.analyze import analyze
 from alzgraph.snapshot import export_snapshot
+from alzgraph.sources.kegg import step_kegg, without_any_pathway
 from alzgraph.sources.opentargets import step_opentargets
 from alzgraph.sources.pubmed import fetch_evidence, step_pubmed
 from alzgraph.sources.reactome import step_reactome
@@ -27,6 +28,7 @@ STAGES = ("graph", "ranking", "evaluation", "evidence", "snapshot")
 STEPS = (*AGENTS, *STAGES)
 SOURCE_FILES = {"opentargets": "opentargets.json", "string": "string.json",
                 "pathways": "reactome.json", "pubmed": "pubmed_counts.json"}
+KEGG_FILE = "kegg.json"
 RESTARTABLE = ("queued", "failed")
 
 
@@ -39,6 +41,13 @@ def plan_steps(meta: VersionMeta, parent_meta: VersionMeta | None) -> set[str]:
     `papers_per_gene` only `evidence` and `snapshot`).
     """
     return set(STEPS)
+
+
+def _agent_files(agent: str, settings: CollectSettings) -> list[str]:
+    """The source files an agent writes; the pathways agent adds KEGG's when included."""
+    if agent == "pathways" and settings.include_kegg:
+        return [SOURCE_FILES[agent], KEGG_FILE]
+    return [SOURCE_FILES[agent]]
 
 
 def _error(e: Exception) -> str:
@@ -86,9 +95,17 @@ def _agent_counts(agent: str, data: dict, settings: CollectSettings) -> tuple[di
         return c, (f"{c['nodes']} proteins ({c['seeds']} seeds, {c['partners']} partners), "
                    f"{c['edges']} interactions")
     if agent == "pathways":
-        c = {"pathways": len(data["pathways"]), "memberships": len(data["records"]),
-             "genes_without_pathways": len(data.get("genes_without_pathways", []))}
-        return c, f"{c['pathways']} pathways, {c['memberships']} gene memberships"
+        rc, kegg = data["reactome"], data["kegg"]
+        c = {"reactome_pathways": len(rc["pathways"]), "reactome_memberships": len(rc["records"])}
+        message = (f"{c['reactome_pathways']} Reactome pathways, "
+                   f"{c['reactome_memberships']} gene memberships")
+        if kegg is not None:
+            c.update(kegg_pathways=len(kegg["pathways"]), kegg_memberships=len(kegg["records"]),
+                     kegg_disease_maps_excluded=len(kegg["excluded"]))
+            message += (f"; {c['kegg_pathways']} KEGG pathways, {c['kegg_memberships']} gene "
+                        f"memberships ({c['kegg_disease_maps_excluded']} disease maps excluded)")
+        c["genes_without_pathways"] = len(without_any_pathway(rc, kegg))
+        return c, message
     c = {"genes": len(data["records"]),
          "with_comentions": sum(r.get("n_cooccurrence", 0) > 0 for r in data["records"]),
          "disease_papers": data.get("n_disease_papers")}
@@ -97,15 +114,30 @@ def _agent_counts(agent: str, data: dict, settings: CollectSettings) -> tuple[di
 
 
 def _run_agent(agent: str, work, settings: CollectSettings, data: dict):
-    path = work / SOURCE_FILES[agent]
-    path.unlink(missing_ok=True)  # rerun: rebuild the output; per-gene caches stay
+    # rerun: rebuild the output; per-gene and per-response caches stay
+    (work / SOURCE_FILES[agent]).unlink(missing_ok=True)
     if agent == "opentargets":
         return step_opentargets(data["disease_id"], work, False)
     if agent == "string":
         return step_string(data["opentargets"], work, False, settings=settings)
     if agent == "pathways":
-        return step_reactome(data["string"], work, False)
+        (work / KEGG_FILE).unlink(missing_ok=True)
+        rc = step_reactome(data["string"], work, False)
+        kegg = step_kegg(data["string"], work, False) if settings.include_kegg else None
+        return {"reactome": rc, "kegg": kegg}
     return step_pubmed(data["opentargets"], data["string"], work, False)
+
+
+def _reuse_agent(agent: str, work, settings: CollectSettings, parent_raw: Path):
+    """Copy an agent's source files from the parent version's raw/ into the work dir."""
+    if agent == "pathways":
+        (work / KEGG_FILE).unlink(missing_ok=True)
+    for name in _agent_files(agent, settings):
+        shutil.copyfile(parent_raw / name, work / name)
+    if agent == "pathways":
+        return {"reactome": read_json(work / SOURCE_FILES[agent]),
+                "kegg": read_json(work / KEGG_FILE) if settings.include_kegg else None}
+    return read_json(work / SOURCE_FILES[agent])
 
 
 def _version_evidence(evidence: dict, genes: list, k: int) -> dict:
@@ -133,21 +165,20 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
 
     data: dict = {"disease_id": did}
     for agent in AGENTS:
-        path = work / SOURCE_FILES[agent]
         if agent in plan:
             run.agent_event(agent, "running", "collecting")
             data[agent] = _run_agent(agent, work, settings, data)
             how = None
         else:
-            raw = store.version_dir(did, parent.version) / "raw" / SOURCE_FILES[agent]
-            shutil.copyfile(raw, path)
-            data[agent] = read_json(path)
+            data[agent] = _reuse_agent(agent, work, settings,
+                                       store.version_dir(did, parent.version) / "raw")
             how = f"reused from v{parent.version}"
         counts, message = _agent_counts(agent, data[agent], settings)
         run.agent_event(agent, "done", f"{message} ({how})" if how else message, counts)
 
     run.stage_event("graph", "running", "merging the sources into one graph")
-    G = build_graph(data["opentargets"], data["string"], data["pathways"], data["pubmed"])
+    rc, kegg = data["pathways"]["reactome"], data["pathways"]["kegg"]
+    G = build_graph(data["opentargets"], data["string"], rc, data["pubmed"], kegg=kegg)
     run.stage_event("graph", "done",
                     f"{G.number_of_nodes()} nodes, {G.number_of_edges()} edges")
 
@@ -174,8 +205,8 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
     # the sufficiency gates run inside the evidence stage (the literature gate needs the
     # papers), so a gate error is reported as a failed "evidence" stage
     sources = {"opentargets": data["opentargets"], "string": data["string"],
-               "reactome": data["pathways"], "pubmed_counts": data["pubmed"],
-               "pubmed_evidence": evidence}
+               "reactome": rc, "pubmed_counts": data["pubmed"],
+               "pubmed_evidence": evidence, **({"kegg": kegg} if kegg is not None else {})}
     reports = sufficiency(sources, G, A)
     meta.gates = [r.to_dict() for r in reports]
     for r in reports:
@@ -188,14 +219,15 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
     vdir.mkdir(parents=True, exist_ok=True)
     raw = vdir / "raw"
     raw.mkdir(exist_ok=True)
-    for name in SOURCE_FILES.values():
+    files = [name for agent in AGENTS for name in _agent_files(agent, settings)]
+    for name in files:
         shutil.copyfile(work / name, raw / name)
     with tempfile.TemporaryDirectory(dir=vdir) as tmp:
         # export from a copy holding only this version's files: the shared work dir also has
         # evidence for earlier versions' genes and may have a CLI hypotheses.json
         src = Path(tmp) / "work"
         src.mkdir()
-        for name in SOURCE_FILES.values():
+        for name in files:
             shutil.copyfile(work / name, src / name)
         write_json(src / "pubmed_evidence.json", evidence)
         zpath = export_snapshot(src, Path(tmp) / "out", G=G, A=A)

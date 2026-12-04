@@ -16,6 +16,7 @@ from alzgraph.app import queries
 from alzgraph.config import NOVEL_BELOW
 from alzgraph.discovery.schemas import DiscoveryResult, Focus
 from alzgraph.report.markdown import LIMITATION_ITEMS, md_table, pathway_status
+from alzgraph.sources.kegg import without_any_pathway
 
 LITERATURE_LABEL = "retrieved literature (not reviewed by the Critic)"
 FIGURE_NODES = 60
@@ -131,7 +132,7 @@ def _data_section(kb, version, versions, sources, counter) -> Section:
         " (" + ", ".join(f"{n} {s}" for s, n in sorted(by_source.items())) + ")."
         if by_source else ".")
     if rc.get("genes_without_pathways") is not None:
-        pw_txt += f" {len(rc['genes_without_pathways'])} genes had no pathway."
+        pw_txt += f" {len(without_any_pathway(rc, src.get('kegg')))} genes had no pathway."
     pm_txt = (f"PubMed: {c['papers']} papers for {c['genes_with_papers']} genes"
               + (f"; {pm['n_disease_papers']} papers about the disease overall."
                  if pm.get("n_disease_papers") is not None else "."))

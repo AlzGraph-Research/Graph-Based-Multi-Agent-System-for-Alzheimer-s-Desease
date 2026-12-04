@@ -14,10 +14,11 @@ from alzgraph.graph.build import build_graph
 from alzgraph.io import now_utc
 from alzgraph.ranking.analyze import analyze
 
-FORMAT = 1
+FORMAT = 2               # 2 adds the optional kegg.json; format 1 snapshots still load
+READABLE_FORMATS = (1, 2)
 MAX_ENTRY_BYTES = 64 * 1024 * 1024
 SOURCES = ["opentargets", "string", "reactome", "pubmed_counts"]
-OPTIONAL = ["pubmed_evidence", "hypotheses"]
+OPTIONAL = ["pubmed_evidence", "hypotheses", "kegg"]
 
 
 class SnapshotError(Exception):
@@ -48,22 +49,24 @@ def _dumps(obj):
     return json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def export_snapshot(work, out_dir, G=None, A=None):
+def export_snapshot(work, out_dir, G=None, A=None, with_kegg=True):
     """Write a snapshot zip of `work`. G and A may be passed when the caller already built
-    the graph and ran the analysis from the same source files (saves a second analysis)."""
+    the graph and ran the analysis from the same source files (saves a second analysis).
+    `with_kegg=False` leaves a kegg.json in `work` out (the public release path)."""
     work, out_dir = Path(work), Path(out_dir)
     for name in SOURCES:
         if not (work / f"{name}.json").exists():
             raise SnapshotError(f"missing source file: {name}.json in {work}")
     raw = {n: (work / f"{n}.json").read_bytes() for n in SOURCES}
     for n in OPTIONAL:
-        if (work / f"{n}.json").exists():
+        if (work / f"{n}.json").exists() and (with_kegg or n != "kegg"):
             raw[n] = (work / f"{n}.json").read_bytes()
-    src = {n: json.loads(raw[n].decode("utf-8")) for n in SOURCES}
+    src = {n: json.loads(raw[n].decode("utf-8")) for n in raw if n in (*SOURCES, "kegg")}
     ot = src["opentargets"]
 
     if G is None:
-        G = build_graph(src["opentargets"], src["string"], src["reactome"], src["pubmed_counts"])
+        G = build_graph(src["opentargets"], src["string"], src["reactome"], src["pubmed_counts"],
+                        kegg=src.get("kegg"))
     if A is None:
         A = analyze(G)
     analysis = _jsonable({
@@ -123,9 +126,10 @@ def load_snapshot(path):
                 raise SnapshotError(f"manifest.json is not valid JSON: {e}") from None
             if not isinstance(manifest, dict):
                 raise SnapshotError("manifest.json must be a JSON object")
-            if manifest.get("format") != FORMAT:
+            if manifest.get("format") not in READABLE_FORMATS:
                 raise SnapshotError(f"manifest.json: unsupported snapshot format "
-                                    f"{manifest.get('format')!r} (expected {FORMAT})")
+                                    f"{manifest.get('format')!r} (expected one of "
+                                    f"{', '.join(map(str, READABLE_FORMATS))})")
             files = manifest.get("files")
             if not isinstance(files, dict):
                 raise SnapshotError("manifest.json has no 'files' table")
@@ -161,11 +165,12 @@ def load_snapshot(path):
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="alzgraph.snapshot")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    ex = sub.add_parser("export", help="write a snapshot zip from the local cache")
+    ex = sub.add_parser("export", help="write a snapshot zip from the local cache "
+                                       "(the public release: never with KEGG data)")
     ex.add_argument("--disease-id", required=True)
     ex.add_argument("--out", default="dist")
     args = ap.parse_args(argv)
-    path = export_snapshot(data_dir() / args.disease_id, Path(args.out))
+    path = export_snapshot(data_dir() / args.disease_id, Path(args.out), with_kegg=False)
     print(path)
     print(json.dumps(load_snapshot(path).manifest["counts"]))
 

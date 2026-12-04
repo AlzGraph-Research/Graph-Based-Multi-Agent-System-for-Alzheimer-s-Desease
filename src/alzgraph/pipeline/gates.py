@@ -36,6 +36,7 @@ def ppi_density(A) -> GateReport:
 
 
 def pathway_coverage(A) -> GateReport:
+    """Share of network genes in a ranked pathway of any source (Reactome or KEGG)."""
     genes = set(A.H.nodes)
     covered = genes & {g for members in A.members.values() for g in members}
     share = len(covered) / len(genes) if genes else 0.0
@@ -65,7 +66,8 @@ def literature_coverage(evidence: dict, A) -> GateReport:
 
 def sufficiency(sources: dict, G, A) -> list[GateReport]:
     """The four data-sufficiency gates. `sources` holds the source JSON by snapshot name
-    (opentargets, string, reactome, pubmed_counts, pubmed_evidence); G is kept in the
+    (opentargets, string, reactome, kegg when included, pubmed_counts,
+    pubmed_evidence); G is kept in the
     signature for gates that read the merged graph."""
     return [enough_seeds(A), ppi_density(A), pathway_coverage(A),
             literature_coverage(sources.get("pubmed_evidence") or {}, A)]

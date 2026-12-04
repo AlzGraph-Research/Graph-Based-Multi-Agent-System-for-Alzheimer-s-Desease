@@ -31,6 +31,9 @@ const GATE_LABEL: Record<string, string> = {
 /** Short labels of the agents' count keys (pipeline/collect.py _agent_counts). */
 const COUNT_LABEL: Record<string, string> = {
   nodes: 'proteins', edges: 'interactions', memberships: 'memberships',
+  reactome_pathways: 'Reactome pathways', reactome_memberships: 'Reactome memberships',
+  kegg_pathways: 'KEGG pathways', kegg_memberships: 'KEGG memberships',
+  kegg_disease_maps_excluded: 'KEGG disease maps excluded',
   genes_without_pathways: 'without pathway', with_comentions: 'co-mentioned',
   disease_papers: 'disease papers',
 }

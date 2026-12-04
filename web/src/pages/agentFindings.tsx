@@ -8,7 +8,7 @@ import { ExternalLink } from '@/components/ExternalLink'
 import { Figure } from '@/components/Figure'
 import { GraphLegend } from '@/components/GraphLegend'
 import { JournalTable, type Column } from '@/components/JournalTable'
-import { fmt, isReactome, pubmedUrl, reactomeUrl, RETRIEVED_LABEL } from '@/lib/format'
+import { fmt, pathwayLink, pubmedUrl, RETRIEVED_LABEL } from '@/lib/format'
 
 const TABLE_ROWS = 50
 
@@ -107,9 +107,12 @@ function Pathways({ page }: { page: AgentPage<'pathways'> }) {
   const largest = page.table.slice(0, 12).map((r) => ({ label: r.name, value: r.size }))
   const columns: Column<PathwayListRow>[] = [
     rank(),
-    { key: 'pathway_id', label: 'ID', render: (r) => isReactome(r.pathway_id)
-      ? <ExternalLink href={reactomeUrl(r.pathway_id)} className="whitespace-nowrap">{r.pathway_id}</ExternalLink>
-      : <span className="whitespace-nowrap">{r.pathway_id}</span> },
+    { key: 'pathway_id', label: 'ID', render: (r) => {
+      const link = pathwayLink(r.pathway_id)
+      return link
+        ? <ExternalLink href={link.href} className="whitespace-nowrap">{r.pathway_id}</ExternalLink>
+        : <span className="whitespace-nowrap">{r.pathway_id}</span>
+    } },
     { key: 'name', label: 'Pathway' },
     { key: 'size', label: 'Genes in network', num: true, render: (r) => fmt(r.size) },
     { key: 'source', label: 'Source', render: (r) => r.source === 'kegg' ? 'KEGG' : 'Reactome' },

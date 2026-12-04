@@ -39,8 +39,21 @@ export const reactomeUrl = (id: string) =>
 export const pubmedUrl = (pmid: string) =>
   `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(pmid)}/`
 
-/** Reactome stable ids look like R-HSA-123456; KEGG ids get no link yet. */
+export const keggUrl = (id: string) =>
+  `https://www.kegg.jp/pathway/${encodeURIComponent(id)}`
+
+/** Reactome stable ids look like R-HSA-123456. */
 export const isReactome = (id: string) => /^R-[A-Z]{3}-\d+$/.test(id)
+
+/** KEGG human pathway ids look like hsa04010. */
+export const isKegg = (id: string) => /^hsa\d{5}$/.test(id)
+
+/** The outbound link of a pathway id (Reactome or KEGG), or null for other ids. */
+export function pathwayLink(id: string): { href: string; source: string } | null {
+  if (isReactome(id)) return { href: reactomeUrl(id), source: 'Reactome' }
+  if (isKegg(id)) return { href: keggUrl(id), source: 'KEGG' }
+  return null
+}
 
 /** Readable wording of the Orchestrator's gate decisions. */
 export const ACTIONS: Record<string, string> = {
