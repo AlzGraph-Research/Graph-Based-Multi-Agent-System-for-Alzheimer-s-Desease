@@ -42,9 +42,9 @@ def disease_part(disease_name):
     return f'"{disease_name}"[Title/Abstract]'
 
 
-def _save_cache(path, cache):
+def _save_cache(path, disease_name, cache):
     tmp = path.with_name(path.name + ".tmp")
-    write_json(tmp, cache)
+    write_json(tmp, {"disease_name": disease_name, "genes": cache})
     os.replace(tmp, path)
 
 
@@ -58,24 +58,30 @@ def step_pubmed(ot, st, work, refresh):
     n_disease = int(esearch(dpart)["count"])
     log(f"[4/7] PubMed: counting co-mentions for {len(genes)} genes "
         f"({'with' if API_KEY else 'WITHOUT'} API key) ...")
+    disease_name = ot["disease"]["name"]
     cache_path = work / "pubmed_counts_cache.json"
-    cache = read_json(cache_path) if cache_path.exists() else {}
+    cache = {}
+    if cache_path.exists():
+        stored = read_json(cache_path)
+        if isinstance(stored, dict) and stored.get("disease_name") == disease_name                 and isinstance(stored.get("genes"), dict):
+            cache = stored["genes"]
+    if refresh:
+        cache = {}
     todo = [s for s in genes if s not in cache]
     failed = 0
     for i, symbol in enumerate(todo, 1):
         try:
             n_co = int(esearch(f'"{symbol}"[Title/Abstract] AND ({dpart})')["count"])
             n_gene = int(esearch(f'"{symbol}"[Title/Abstract]')["count"])
+            cache[symbol] = {"n_cooccurrence": n_co, "n_gene_total": n_gene}
         except Exception:
             failed += 1
-            continue
-        cache[symbol] = {"n_cooccurrence": n_co, "n_gene_total": n_gene}
         if i % CACHE_SAVE_EVERY == 0:
-            _save_cache(cache_path, cache)
+            _save_cache(cache_path, disease_name, cache)
         if i % 100 == 0:
             log(f"      {i}/{len(todo)}")
     if todo:
-        _save_cache(cache_path, cache)
+        _save_cache(cache_path, disease_name, cache)
     records = [{"symbol": s, "gene_id": genes[s], **cache[s]} for s in genes if s in cache]
     out = {"source": "pubmed", "retrieved_at": now_utc(), "disease": ot["disease"],
            "n_disease_papers": n_disease, "records": records}

@@ -73,8 +73,8 @@ def test_step_pubmed_queries_only_uncached_genes(tmp_path, monkeypatch):
     from alzgraph.sources import pubmed
     ot = {"disease": {"id": "X", "name": "Test disease"}}
     st = {"nodes": [{"symbol": s, "gene_id": f"E{s}"} for s in ("A", "B", "C")]}
-    write_json(tmp_path / "pubmed_counts_cache.json", {
-        "A": {"n_cooccurrence": 1, "n_gene_total": 2}, "B": {"n_cooccurrence": 3, "n_gene_total": 4}})
+    write_json(tmp_path / "pubmed_counts_cache.json", {"disease_name": "Test disease", "genes": {
+        "A": {"n_cooccurrence": 1, "n_gene_total": 2}, "B": {"n_cooccurrence": 3, "n_gene_total": 4}}})
     terms = []
 
     def fake(term, retmax=0, sort=None):
@@ -85,7 +85,7 @@ def test_step_pubmed_queries_only_uncached_genes(tmp_path, monkeypatch):
     assert [t for t in terms if '"C"' in t] and len([t for t in terms if '"C"' in t]) == 2
     assert not [t for t in terms if '"A"' in t or '"B"' in t]
     assert {r["symbol"]: r["n_cooccurrence"] for r in out["records"]} == {"A": 1, "B": 3, "C": 7}
-    assert read_json(tmp_path / "pubmed_counts_cache.json")["C"] == {
+    assert read_json(tmp_path / "pubmed_counts_cache.json")["genes"]["C"] == {
         "n_cooccurrence": 7, "n_gene_total": 7}
     assert not (tmp_path / "pubmed_counts_cache.json.tmp").exists()
 
@@ -103,3 +103,32 @@ def test_fetch_evidence_refetches_when_fewer_than_k(tmp_path, monkeypatch):
     monkeypatch.setattr(pubmed, "esearch", fake)
     out = pubmed.fetch_evidence(["G"], "D", tmp_path, k=3)
     assert seen == [3] and out["G"]["papers"] == []
+
+
+def _pubmed_cache_setup(tmp_path, monkeypatch, cache_disease):
+    from alzgraph.io import write_json
+    from alzgraph.sources import pubmed
+    ot = {"disease": {"id": "X", "name": "Test disease"}}
+    st = {"nodes": [{"symbol": s, "gene_id": f"E{s}"} for s in ("A", "B")]}
+    write_json(tmp_path / "pubmed_counts_cache.json", {"disease_name": cache_disease, "genes": {
+        s: {"n_cooccurrence": 1, "n_gene_total": 2} for s in ("A", "B")}})
+    terms = []
+
+    def fake(term, retmax=0, sort=None):
+        terms.append(term)
+        return {"count": "7"}
+    monkeypatch.setattr(pubmed, "esearch", fake)
+    return ot, st, terms
+
+
+def test_step_pubmed_refresh_requeries_all_genes(tmp_path, monkeypatch):
+    ot, st, terms = _pubmed_cache_setup(tmp_path, monkeypatch, "Test disease")
+    out = step_pubmed(ot, st, tmp_path, True)
+    assert len([t for t in terms if '"A"' in t or '"B"' in t]) == 4
+    assert {r["n_cooccurrence"] for r in out["records"]} == {7}
+
+
+def test_step_pubmed_ignores_cache_of_another_disease(tmp_path, monkeypatch):
+    ot, st, terms = _pubmed_cache_setup(tmp_path, monkeypatch, "Other disease")
+    step_pubmed(ot, st, tmp_path, False)
+    assert len([t for t in terms if '"A"' in t or '"B"' in t]) == 4
