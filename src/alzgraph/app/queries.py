@@ -1,6 +1,6 @@
 """Pure query functions over the KnowledgeBase for the explorer pages.
 
-This module (with graphview.py) is the only app code that reads kb.G / kb.A.
+The web API reads kb.G / kb.A for its data pages through this module.
 """
 import networkx as nx
 

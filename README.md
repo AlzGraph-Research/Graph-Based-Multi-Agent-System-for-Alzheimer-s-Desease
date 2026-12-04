@@ -214,7 +214,7 @@ explicit `-m` replaces the default filter, so add `and not llm` unless you mean 
 ## Tech stack
 
 - **Backend:** Python, FastAPI, Server-Sent Events, NetworkX, LangGraph, OpenAI-compatible LLM
-  (`gpt-4.1-mini` by default)
+  (e.g. `gpt-4.1-mini`, set with `LLM_MODEL`)
 - **Frontend:** Vite, React, TypeScript, Tailwind CSS, Cytoscape.js, Recharts
 - **Hosting:** Docker on Hugging Face Spaces; runs stored in a private Hugging Face dataset
 
