@@ -91,8 +91,37 @@ export interface RunFinishedEvent {
   error: string | null
 }
 
-/** GET /api/runs/{did}/v/{n}/events */
-export type CollectEvent = AgentEvent | StageEvent | GateEvent | RunFinishedEvent
+/** The Orchestrator's decision after a done collection with a failing gate
+ *  (pipeline/collect.py _auto_round). `accepted` false: not applied, `reason` says why;
+ *  without `action` the model could not decide at all. */
+export interface DecisionEvent {
+  seq: number
+  type: 'decision'
+  action?: 'accept' | 'fetch_more'
+  agent?: AgentName | null
+  /** setting -> the new value the Orchestrator asked for */
+  params?: Record<string, number | boolean>
+  reason: string
+  accepted: boolean
+}
+
+/** Why no automatic round ran, or a step of it that could not be done. */
+export interface NoteEvent {
+  seq: number
+  type: 'note'
+  message: string
+}
+
+/** The automatic fetch-more version (trigger "auto") the Orchestrator started. */
+export interface ChildEvent {
+  seq: number
+  type: 'child'
+  version: number
+}
+
+/** GET /api/runs/{did}/v/{n}/events (a stream) and .../trace (one JSON list) */
+export type CollectEvent = AgentEvent | StageEvent | GateEvent | DecisionEvent | NoteEvent |
+  ChildEvent | RunFinishedEvent
 
 /** GET /api/settings/schema: what each agent's fetch-more form may change. */
 export interface SettingsSchema {

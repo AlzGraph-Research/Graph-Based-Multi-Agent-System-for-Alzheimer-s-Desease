@@ -1,7 +1,9 @@
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { CollectEvent } from '@/api/types'
-import { RunProgress } from './RunProgress'
+import type { CollectEvent, VersionMeta } from '@/api/types'
+import { RunContext, type RunState } from '@/state/run'
+import { RunProgress, VersionTrace } from './RunProgress'
 
 const RUNNING: CollectEvent[] = [
   { seq: 1, type: 'agent', agent: 'opentargets', status: 'running', message: 'collecting', counts: {} },
@@ -83,5 +85,72 @@ describe('RunProgress', () => {
     ]))))
     render(<RunProgress events={[]} status="queued" diseaseId="EFO_1" version={1} />)
     expect(await screen.findByText(/Position 1 in the queue/)).toBeTruthy()
+  })
+})
+
+const V1: VersionMeta = {
+  disease_id: 'EFO_1', disease_name: 'D', version: 1, status: 'done', agents: {},
+  settings: { partners_per_seed: 10 }, parent: null, changed: {}, trigger: 'user',
+  created_at: '', finished_at: null, counts: null, best_auroc: null, error: null,
+}
+
+function withRun(ui: ReactNode, setRun = vi.fn()) {
+  const value: RunState = {
+    runs: [{ disease_id: 'EFO_1', disease_name: 'D', default_version: 1, versions: [V1] }],
+    diseaseId: 'EFO_1', version: 1, meta: V1, loading: false, error: null, setRun,
+    refresh: async () => {}, live: null,
+  }
+  render(<RunContext.Provider value={value}>{ui}</RunContext.Provider>)
+  return setRun
+}
+
+const AUTO: CollectEvent[] = [
+  { seq: 7, type: 'decision', action: 'fetch_more', agent: 'string',
+    params: { partners_per_seed: 20 }, reason: 'The network is sparse.', accepted: true },
+  { seq: 8, type: 'child', version: 2 },
+  { seq: 9, type: 'finished', status: 'done', error: null },
+]
+
+describe('RunProgress: the Orchestrator', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('shows the automatic fetch-more decision and opens the version it started', () => {
+    const setRun = withRun(<RunProgress events={[...RUNNING, ...AUTO]} status="done"
+                                        diseaseId="EFO_1" version={1} />)
+    const log = screen.getByRole('list', { name: 'Orchestrator decisions' })
+    expect(log.textContent).toContain(
+      'Orchestrator: asked STRING for more (Partners per seed 10 → 20) — The network is sparse.')
+    expect(log.textContent).toContain('Started version v2 (automatic)')
+    fireEvent.click(within(log).getByRole('button', { name: /Open v2/ }))
+    expect(setRun).toHaveBeenCalledWith('EFO_1', 2)
+  })
+
+  it('marks a decision that was not applied and shows notes', () => {
+    render(<RunProgress events={[
+      { seq: 1, type: 'decision', action: 'fetch_more', agent: 'pubmed',
+        params: { papers_per_gene: 99 }, accepted: false,
+        reason: 'The decision was ignored: out of range' },
+      { seq: 2, type: 'note', message: 'No language model is configured.' },
+    ]} status="done" diseaseId="EFO_1" version={1} />)
+    const log = screen.getByRole('list', { name: 'Orchestrator decisions' })
+    expect(log.textContent).toContain('asked PubMed for more (Papers per gene → 99), not applied')
+    expect(screen.getByText('No language model is configured.')).toBeTruthy()
+  })
+
+  it('has no Orchestrator section without its events', () => {
+    render(<RunProgress events={RUNNING} status="running" diseaseId="EFO_1" version={1} />)
+    expect(screen.queryByRole('list', { name: 'Orchestrator decisions' })).toBeNull()
+  })
+
+  it("loads a finished version's decision trace once", async () => {
+    const fetchMock = vi.fn(async (_url: string) => new Response(JSON.stringify(AUTO)))
+    vi.stubGlobal('fetch', fetchMock)
+    withRun(<VersionTrace diseaseId="EFO_1" version={1} />)
+    expect(await screen.findByText(/asked STRING for more/)).toBeTruthy()
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(String(fetchMock.mock.calls[0][0])).toContain('/api/runs/EFO_1/v/1/trace')
   })
 })

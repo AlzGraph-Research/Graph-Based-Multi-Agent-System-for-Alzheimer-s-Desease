@@ -13,9 +13,10 @@ export interface EventStream<T> {
   error: string | null
 }
 
-/** Discovery streams send `step` events; collection runs send `agent`, `stage` and `gate`. */
+/** Discovery streams send `step` events; collection runs send `agent`, `stage` and `gate`,
+ *  and the Orchestrator's automatic round `decision`, `note` and `child`. */
 export const DISCOVERY_EVENTS = ['step'] as const
-export const COLLECT_EVENTS = ['agent', 'stage', 'gate'] as const
+export const COLLECT_EVENTS = ['agent', 'stage', 'gate', 'decision', 'note', 'child'] as const
 const EMPTY: EventStream<never> = { events: [], done: false, error: null }
 
 /**

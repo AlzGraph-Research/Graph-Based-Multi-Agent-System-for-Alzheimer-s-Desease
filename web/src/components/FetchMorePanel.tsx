@@ -5,7 +5,7 @@ import {
 } from '@/api/types'
 import { errorText, useApi } from '@/api/useApi'
 import { Notice } from '@/components/Notice'
-import { RunProgress } from '@/components/RunProgress'
+import { RunProgress, VersionTrace } from '@/components/RunProgress'
 import { SETTING_LABEL, TRIGGER_LABEL } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/state/run'
@@ -112,8 +112,15 @@ export function FetchMorePanel({ agent, onChanged }: {
     return frame(<Notice className="mt-3">The fetch-more settings could not be loaded ({schemaError}).</Notice>)
   }
   if (!schema || !meta) return null
-  return frame(<Form key={`${meta.disease_id}|${meta.version}`} agent={agent} schema={schema}
-                     meta={meta} onChanged={onChanged} />)
+  return frame(
+    <>
+      {/* how this version ended: the Orchestrator's automatic round, if it had one */}
+      <VersionTrace key={`${meta.disease_id}|${meta.version}`} diseaseId={meta.disease_id}
+                    version={meta.version} />
+      <Form key={`${meta.disease_id}|${meta.version}`} agent={agent} schema={schema}
+            meta={meta} onChanged={onChanged} />
+    </>,
+  )
 }
 
 function Form({ agent, schema, meta, onChanged }: {

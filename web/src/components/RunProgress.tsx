@@ -1,12 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { api } from '@/api/client'
 import {
-  AGENTS, STAGES, type AgentEvent, type AgentName, type CollectEvent, type GateEvent,
-  type QueueRow, type RunFinishedEvent, type RunStatus, type StageEvent, type StageName,
+  AGENTS, STAGES, type AgentEvent, type AgentName, type ChildEvent, type CollectEvent,
+  type DecisionEvent, type GateEvent, type NoteEvent, type QueueRow, type RunFinishedEvent,
+  type RunStatus, type StageEvent, type StageName,
 } from '@/api/types'
+import { useApi } from '@/api/useApi'
 import { Notice } from '@/components/Notice'
-import { fmt } from '@/lib/format'
+import { fmt, SETTING_LABEL, settingValue } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { RunContext } from '@/state/run'
 
 const QUEUE_POLL_MS = 5000
 
@@ -104,6 +107,79 @@ function Row({ state, label, text, extra }: {
   )
 }
 
+type OrchestratorEvent = DecisionEvent | NoteEvent | ChildEvent
+
+const isOrchestrator = (e: CollectEvent): e is OrchestratorEvent =>
+  e.type === 'decision' || e.type === 'note' || e.type === 'child'
+
+/** "asked STRING for more (Partners per seed 10 → 20)" from a decision and the settings of
+ *  the version it was made on (the old values; left out when unknown). */
+function decisionText(e: DecisionEvent, settings: Record<string, unknown> | undefined): string {
+  if (e.action === 'accept') return 'kept the data as collected'
+  if (e.action !== 'fetch_more') return 'made no decision'
+  const changes = Object.entries(e.params ?? {}).map(([k, v]) => {
+    const from = settings?.[k]
+    return `${SETTING_LABEL[k] ?? k} ${from === undefined ? '' : `${settingValue(from)} `}→ ${settingValue(v)}`
+  })
+  const who = e.agent ? AGENT_LABEL[e.agent] ?? e.agent : 'an agent'
+  return `asked ${who} for more${changes.length ? ` (${changes.join(', ')})` : ''}`
+}
+
+/** The Orchestrator's automatic round after the collection, in order: its decision (and
+ *  whether it was applied), notes on why no round ran, and the version it started, which
+ *  can be opened from here. Nothing when the run has no such events. */
+function OrchestratorLog({ events, diseaseId, version }: {
+  events: CollectEvent[]
+  diseaseId: string
+  version: number
+}) {
+  const run = useContext(RunContext)
+  const rows = events.filter(isOrchestrator)
+  if (rows.length === 0) return null
+  const settings = run?.runs.find((r) => r.disease_id === diseaseId)
+    ?.versions.find((m) => m.version === version)?.settings
+  return (
+    <section className="mt-5">
+      <h3 className="mb-1 text-[0.7rem] font-medium tracking-[0.08em] text-ink-muted">ORCHESTRATOR</h3>
+      <ul aria-label="Orchestrator decisions" className="border-y border-rule text-[0.85rem]">
+        {rows.map((e) => (
+          <li key={e.seq} className="border-b border-rule py-2 last:border-b-0">
+            {e.type === 'decision' && (
+              <span className="text-ink">
+                <span className="font-medium">Orchestrator:</span>{' '}
+                {decisionText(e, settings)}
+                {!e.accepted && e.action && ', not applied'}
+                {e.reason && <span className="text-ink-muted"> — {e.reason}</span>}
+              </span>
+            )}
+            {e.type === 'note' && <span className="text-[0.82rem] text-ink-muted">{e.message}</span>}
+            {e.type === 'child' && (
+              <span className="text-ink">
+                Started version v{e.version} (automatic).{' '}
+                {run && (
+                  <button type="button" onClick={() => run.setRun(diseaseId, e.version)}
+                          className="text-primary underline-offset-2 hover:underline">
+                    Open v{e.version}
+                  </button>
+                )}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The Orchestrator's decisions of a finished version, loaded once from its stored events
+ *  (GET /api/runs/{did}/v/{n}/trace). Nothing while loading, on an error or without any. */
+export function VersionTrace({ diseaseId, version }: { diseaseId: string; version: number }) {
+  const { data } = useApi<CollectEvent[]>(
+    `/runs/${encodeURIComponent(diseaseId)}/v/${version}/trace`)
+  if (!Array.isArray(data)) return null
+  return <OrchestratorLog events={data} diseaseId={diseaseId} version={version} />
+}
+
 /** Live progress of one collection run: the four agents, the pipeline stages after them and
  *  the data-sufficiency gates, built from the run's events. */
 export function RunProgress({ events, status, diseaseId, version }: {
@@ -180,6 +256,7 @@ export function RunProgress({ events, status, diseaseId, version }: {
           </ul>
         </section>
       )}
+      <OrchestratorLog events={events} diseaseId={diseaseId} version={version} />
       {error !== null && (
         <Notice tone="error" className="mt-4">
           The collection failed{error ? `: ${error}` : ''}. Try the search again, or choose another disease.
