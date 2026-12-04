@@ -122,3 +122,46 @@ def test_discovery_ids_and_validation(cfg, store):
     assert c.post("/api/discoveries", json={**b, "focus": {"n_cards": 9}},
                   headers=SID).status_code == 422
     assert Focus().n_cards == 5
+
+
+def test_lock_released_when_take_raises(cfg, store, monkeypatch):
+    app = _app(cfg, store, _llm)
+
+    def boom():
+        raise OSError("disk")
+    monkeypatch.setattr(app.state.limits.questions, "take", boom)
+    with pytest.raises(OSError):
+        TestClient(app).post("/api/discoveries", json=_body(store), headers=SID)
+    assert not app.state.limits.llm_lock.locked()
+    assert app.state.sessions.get(SID["X-Session-Id"]).get("questions_used", 0) == 0
+
+
+def test_build_report_failure_marks_failed_and_releases_lock(cfg, store, monkeypatch):
+    from alzgraph.api import jobs as jobs_mod
+
+    def boom(*a, **k):
+        raise RuntimeError("report")
+    monkeypatch.setattr(jobs_mod, "build_report", boom)
+    app = _app(cfg, store, _llm)
+    c = TestClient(app)
+    did = _start(c, store).json()["discovery_id"]
+    doc = c.get(f"/api/discoveries/{did}").json()
+    assert doc["status"] == "failed" and doc["events"][-1]["type"] == "finished"
+    assert doc["events"][-1]["status"] == "failed"
+    assert not app.state.limits.llm_lock.locked()
+
+
+def test_final_save_failure_does_not_double_release(cfg, store, monkeypatch):
+    app = _app(cfg, store, _llm)
+    real = store.save_discovery
+    calls = {"n": 0}
+
+    def flaky(doc):
+        calls["n"] += 1
+        if doc["status"] != "running":
+            raise OSError("disk")
+        real(doc)
+    monkeypatch.setattr(store, "save_discovery", flaky)
+    with pytest.raises(OSError):
+        _start(TestClient(app), store)
+    assert not app.state.limits.llm_lock.locked()

@@ -43,11 +43,17 @@ class Jobs:
         if not self.limits.llm_lock.acquire(blocking=False):
             return None, _refusal("busy", "Another question is being answered. "
                                           "Try again in a moment.")
-        if not self.limits.questions.take():  # lost a race for the last daily slot
+        try:
+            taken = self.limits.questions.take()
+            if taken:
+                session["questions_used"] = int(session.get("questions_used", 0)) + 1
+        except BaseException:
+            self.limits.llm_lock.release()
+            raise
+        if not taken:  # lost a race for the last daily slot
             self.limits.llm_lock.release()
             return None, _refusal("daily", "Today's question limit for the public demo is "
                                            "reached. Try again after 00:00 UTC.")
-        session["questions_used"] = int(session.get("questions_used", 0)) + 1
         return llm, None
 
     def start_discovery(self, disease_id: str, version: int, focus: Focus,
@@ -55,6 +61,7 @@ class Jobs:
         llm, refusal = self._admit(session)
         if refusal is not None:
             return refusal
+        handed_off = False  # once the job body runs it owns (and releases) the lock
         try:
             meta = self.store.get(disease_id, version)
             doc = {"id": uuid.uuid4().hex, "disease_id": disease_id,
@@ -64,11 +71,14 @@ class Jobs:
                    "report": None, "events": []}
             self.store.save_discovery(doc)
             if self.run_sync:
+                handed_off = True
                 self._run(doc, llm, focus)
             else:
                 threading.Thread(target=self._run, args=(doc, llm, focus), daemon=True).start()
+                handed_off = True
         except BaseException:
-            self.limits.llm_lock.release()
+            if not handed_off:
+                self.limits.llm_lock.release()
             raise
         return {"status": "accepted", "discovery_id": doc["id"]}
 
