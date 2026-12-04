@@ -271,7 +271,7 @@ workflow, commit messages and how pull requests are reviewed.
 | Name | Role |
 |---|---|
 | Daffa Kautsar | |
-| | |
+| Salahuddin Yusuf Zhafran Fajr | Orchestrator Development |
 | | |
 
 ## Disclaimer
