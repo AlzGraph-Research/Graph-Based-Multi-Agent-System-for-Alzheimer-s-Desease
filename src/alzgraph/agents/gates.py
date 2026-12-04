@@ -61,11 +61,16 @@ def evidence_coverage(kb: KnowledgeBase, candidates: list[dict]) -> GateReport:
 
 
 def apply_action(kb: KnowledgeBase, action: str, previous: dict,
-                 keywords: list[str] | None) -> dict:
+                 keywords: list[str] | None, exclude_hubs: bool = False, k: int = 10) -> dict:
+    """The candidates after a gate action. `exclude_hubs` and `k` carry the caller's focus,
+    so a rerank keeps hubs out when the user asked for that and both re-rankings return as
+    many candidates as were asked for."""
     if action == "rerank_degree_normalised":
-        return find_candidates(kb, keywords, method="rwr_degnorm")
+        return find_candidates(kb, keywords, method="rwr_degnorm", exclude_hubs=exclude_hubs,
+                               k=k)
     if action == "exclude_hubs":
-        return find_candidates(kb, keywords, method=previous.get("method"), exclude_hubs=True)
+        return find_candidates(kb, keywords, method=previous.get("method"), exclude_hubs=True,
+                               k=k)
     if action in GATE_ACTIONS:
         return previous
     raise ValueError(f"unknown gate action: {action}")

@@ -97,7 +97,8 @@ def _decide(run: _Run, focus: Focus, found: dict, reports: list[dict]) -> tuple[
     new = found
     if dec.action in ("rerank_degree_normalised", "exclude_hubs"):
         run.budget.charge_tool()
-    applied = apply_action(run.kb, dec.action, found, focus.keywords or None)
+    applied = apply_action(run.kb, dec.action, found, focus.keywords or None,
+                           exclude_hubs=focus.exclude_hubs, k=focus.n_candidates)
     if "error" in applied:
         run.add("decide", "error", {"action": dec.action, "error": str(applied["error"])[:200]})
     else:

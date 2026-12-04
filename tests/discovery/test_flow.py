@@ -125,3 +125,60 @@ def test_discover_keeps_live_paper_details(tiny_kb, monkeypatch):
     assert [c.gene for c in r.cards] == ["P3"]
     assert r.papers["555"] == {"pmid": "555", "title": "Live paper", "year": "2022",
                                "journal": "J Live", "genes": ["P3"]}
+
+
+# -- the Orchestrator's gate decision keeps the user's focus ---------------------------------
+HUBS = {"P3", "P5"}
+
+
+def _decide_setup(monkeypatch, hubs=HUBS):
+    """Gates fail (so the Orchestrator decides) and `hubs` are STRING hubs."""
+    from alzgraph.agents import tools as tools_mod
+    fail = lambda kb, cands: GateReport("ranking_sanity", False, {}, [], "fail")  # noqa: E731
+    monkeypatch.setattr(flow_mod, "ranking_sanity", fail)
+    monkeypatch.setattr(tools_mod, "_hub_threshold", lambda kb: 100)
+    monkeypatch.setattr(tools_mod, "_degree", lambda kb, g: 1000 if g in hubs else 1)
+
+
+def _decision_llm(action):
+    from alzgraph.agents.schemas import GateDecision
+    return FakeLLM({"orchestrator": [GateDecision(action=action, reason="r"),
+                                     Abstract(text="ok", cited_pmids=[])]})
+
+
+@pytest.mark.parametrize("action", ["accept", "rerank_degree_normalised", "exclude_hubs",
+                                    "fetch_more_literature", "answer_with_caveat"])
+@pytest.mark.parametrize("exclude_hubs", [False, True])
+def test_decision_respects_focus(tiny_kb, monkeypatch, action, exclude_hubs):
+    _decide_setup(monkeypatch)
+    n = 5  # tiny_kb has 8 novel candidates, 6 of them no hubs: always enough
+    r = discover(tiny_kb, _decision_llm(action),
+                 Focus(n_candidates=n, n_cards=0, exclude_hubs=exclude_hubs))
+    assert r.error is None and r.decision == {"action": action, "reason": "r"}
+    genes = [c["gene"] for c in r.candidates["candidates"]]
+    assert len(genes) == n
+    if exclude_hubs or action == "exclude_hubs":
+        assert not HUBS & set(genes)
+    if action == "rerank_degree_normalised":
+        assert r.candidates["method"] == "rwr_degnorm"
+
+
+@pytest.mark.parametrize("action", ["rerank_degree_normalised", "exclude_hubs"])
+def test_decision_asks_for_all_requested_candidates(tiny_kb, monkeypatch, action):
+    from alzgraph.agents import gates as gates_mod
+    _decide_setup(monkeypatch)
+    seen = []
+    real = gates_mod.find_candidates
+    monkeypatch.setattr(gates_mod, "find_candidates",
+                        lambda *a, **k: seen.append(k) or real(*a, **k))
+    r = discover(tiny_kb, _decision_llm(action), Focus(n_candidates=25, n_cards=0))
+    assert seen and seen[0]["k"] == 25
+    # all there are (fewer than asked): 8, or 6 once the 2 hubs are left out
+    assert len(r.candidates["candidates"]) == (6 if action == "exclude_hubs" else 8)
+
+
+def test_decision_that_empties_the_candidates_still_finishes(tiny_kb, monkeypatch):
+    _decide_setup(monkeypatch, hubs={f"P{i}" for i in range(8)})
+    r = discover(tiny_kb, _decision_llm("exclude_hubs"), Focus(n_candidates=5, n_cards=2))
+    assert r.error is None and not r.stopped_by_budget
+    assert r.candidates["candidates"] == [] and r.cards == []
