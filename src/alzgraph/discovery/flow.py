@@ -37,6 +37,7 @@ class _Run:
     def __init__(self, kb: KnowledgeBase, llm: LLM, budget: Budget, emit: Callable[[dict], None]):
         self.kb, self.llm, self.budget, self._emit = kb, llm, budget, emit
         self.trace: list[TraceEvent] = []
+        self.papers: dict[str, dict] = {}
 
     def add(self, step: str, kind: str, detail: dict, t0: float | None = None) -> None:
         ms = int((time.perf_counter() - t0) * 1000) if t0 is not None else 0
@@ -62,6 +63,14 @@ class _Run:
         self.add("hypotheses", "tool", {"tool": "search_literature", "gene": gene,
                                         "query": query, "reason": reason,
                                         "n_papers": len(papers)}, t0)
+        for p in papers:
+            pmid = str(p.get("pmid") or "")
+            if pmid:
+                rec = self.papers.setdefault(pmid, {"pmid": pmid, "title": p.get("title"),
+                                                    "year": p.get("year"),
+                                                    "journal": p.get("journal"), "genes": []})
+                if gene not in rec["genes"]:
+                    rec["genes"].append(gene)
         return papers
 
 
@@ -223,4 +232,4 @@ def discover(kb: KnowledgeBase, llm: LLM, focus: Focus,
     return DiscoveryResult(candidates=found, gate_reports=reports, decision=decision,
                            cards=cards, dropped=dropped, abstract=abstract, cited_pmids=cited,
                            trace=[asdict(ev) for ev in run.trace], stopped_by_budget=stopped,
-                           error=error)
+                           error=error, papers=run.papers)

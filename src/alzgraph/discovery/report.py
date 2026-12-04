@@ -257,10 +257,11 @@ def _hypotheses_section(kb, result, numbers) -> Section:
         pmids = _card_pmids(card)
         blocks.append({"type": "card", "card": card.model_dump(),
                        "ref_numbers": {p: numbers[p] for p in pmids}})
-        extra = [{"pmid": str(p["pmid"]), "title": p.get("title"), "year": p.get("year"),
-                  "journal": p.get("journal")}
-                 for p in (kb.evidence.get(card.gene) or {}).get("papers", [])
-                 if p.get("pmid") and str(p["pmid"]) not in pmids]
+        pool = {str(p["pmid"]): p for p in (kb.evidence.get(card.gene) or {}).get("papers", [])
+                if p.get("pmid")}
+        pool.update({k: p for k, p in result.papers.items() if card.gene in p.get("genes", [])})
+        extra = [{"pmid": k, "title": p.get("title"), "year": p.get("year"),
+                  "journal": p.get("journal")} for k, p in pool.items() if k not in pmids]
         if extra:
             blocks.append({"type": "literature", "papers": extra, "label": LITERATURE_LABEL})
     if result.dropped:
@@ -273,7 +274,7 @@ def _hypotheses_section(kb, result, numbers) -> Section:
 def build_report(kb: KnowledgeBase, result: DiscoveryResult, focus: Focus, version: VersionMeta,
                  versions: list[VersionMeta], sources: dict | None = None) -> ReportDoc:
     numbers, abstract_cites = _reference_numbers(result)
-    papers = _paper_index(kb)
+    papers = {**_paper_index(kb), **result.papers}
     counter = _Counter()
     items = []
     for pmid, n in numbers.items():

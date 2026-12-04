@@ -143,3 +143,18 @@ def test_version_rows():
     rows = version_rows([_meta(), _meta(2, "user", {"seed_min_score": 0.5}, auroc=None)])
     assert rows[1] == {"version": 2, "trigger": "user", "changed": "seed_min_score=0.5",
                        "nodes": 30, "edges": 60, "seeds": 12, "best_auroc": None}
+
+
+def test_references_use_live_search_papers(tiny_kb):
+    res = _result(tiny_kb, [_card("P3", ["555", "556"])], abstract="x (PMID: 555)")
+    res.papers = {"555": {"pmid": "555", "title": "Live paper", "year": "2022",
+                          "journal": "J Live", "genes": ["P3"]},
+                  "557": {"pmid": "557", "title": "Uncited", "year": "2020", "journal": None,
+                          "genes": ["P3"]}}
+    doc = build_report(tiny_kb, res, Focus(), _meta(), [_meta()])
+    items = _sec(doc, "references").blocks[0]["items"]
+    assert items[0] == {"n": 1, "pmid": "555", "title": "Live paper", "year": "2022",
+                        "journal": "J Live"}
+    assert items[1]["title"] == "PMID 556"
+    lit = next(b for b in _sec(doc, "hypotheses").blocks if b["type"] == "literature")
+    assert [p["pmid"] for p in lit["papers"]] == ["557"]

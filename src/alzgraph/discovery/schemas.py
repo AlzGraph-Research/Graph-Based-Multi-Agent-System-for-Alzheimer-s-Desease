@@ -23,3 +23,5 @@ class DiscoveryResult(BaseModel):
     trace: list[dict]  # TraceEvent as dict
     stopped_by_budget: bool
     error: str | None
+    # live-search papers by pmid: {pmid, title, year, journal, genes}; no abstracts
+    papers: dict[str, dict] = {}

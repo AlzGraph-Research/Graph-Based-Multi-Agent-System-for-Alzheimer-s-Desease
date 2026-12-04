@@ -110,3 +110,18 @@ def test_discover_emits_steps_in_order_and_survives_bad_emit(tiny_kb):
     assert list(dict.fromkeys(e["step"] for e in events)) == [
         "candidates", "gates", "hypotheses", "abstract"]
     assert {e["status"] for e in events} == {"running", "done"}
+
+
+def test_discover_keeps_live_paper_details(tiny_kb, monkeypatch):
+    live = {"pmid": "555", "year": "2022", "title": "Live paper", "journal": "J Live",
+            "abstract": "long abstract"}
+    monkeypatch.setattr(flow_mod, "search_literature", lambda *a, **k: [live])
+    fake = FakeLLM({"hypothesis": [HypothesisCard(
+                        gene="P3", chain=["S0", "P3"], rationale="r", graph_evidence=["g"],
+                        claims=[Claim(text="c", citations=["555"])], uncertainty="u")],
+                    "critic": [_verdict()],
+                    "orchestrator": [Abstract(text="ok (PMID: 555)", cited_pmids=["555"])]})
+    r = discover(tiny_kb, fake, Focus(n_candidates=3, n_cards=1))
+    assert [c.gene for c in r.cards] == ["P3"]
+    assert r.papers["555"] == {"pmid": "555", "title": "Live paper", "year": "2022",
+                               "journal": "J Live", "genes": ["P3"]}
