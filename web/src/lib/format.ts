@@ -77,6 +77,13 @@ export const TRIGGER_LABEL: Record<string, string> = {
   user: 'Initial', fetch_more: 'Fetch more', auto: 'Automatic (Orchestrator)', seed: 'Seed',
 }
 
+/** Where a version came from. Both startup versions have trigger "seed": v1 (no parent) is
+ *  the bundled release snapshot, its child the KEGG collection run at startup. */
+export function versionOrigin(m: { trigger: string; parent: number | null }): string {
+  if (m.trigger === 'seed') return m.parent === null ? 'Bundled snapshot' : 'Startup KEGG collection'
+  return TRIGGER_LABEL[m.trigger] ?? m.trigger
+}
+
 /** Readable names of the collection settings a fetch-more can change. */
 export const SETTING_LABEL: Record<string, string> = {
   seed_min_score: 'Minimum association score',

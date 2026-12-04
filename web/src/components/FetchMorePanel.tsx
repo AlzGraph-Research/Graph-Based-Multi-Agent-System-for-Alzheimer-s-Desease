@@ -6,7 +6,7 @@ import {
 import { errorText, useApi } from '@/api/useApi'
 import { Notice } from '@/components/Notice'
 import { RunProgress, VersionTrace } from '@/components/RunProgress'
-import { SETTING_LABEL, TRIGGER_LABEL } from '@/lib/format'
+import { SETTING_LABEL, versionOrigin } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/state/run'
 
@@ -100,7 +100,7 @@ export function FetchMorePanel({ agent, onChanged }: {
       <>
         <p className="mt-1 mb-4 text-[0.88rem] text-ink-muted">
           {meta.disease_name} v{meta.version} is collecting
-          {meta.trigger !== 'user' ? ` (${TRIGGER_LABEL[meta.trigger] ?? meta.trigger})` : ''}.
+          {meta.trigger !== 'user' ? ` (${versionOrigin(meta)})` : ''}.
           The results appear on this page when it has finished.
         </p>
         <RunProgress events={live?.events ?? []} status={live?.status ?? meta.status}

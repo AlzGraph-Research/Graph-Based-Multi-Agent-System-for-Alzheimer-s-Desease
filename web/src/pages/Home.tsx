@@ -6,7 +6,7 @@ import { JournalTable, type Column } from '@/components/JournalTable'
 import { Notice } from '@/components/Notice'
 import { PageHeader } from '@/components/PageHeader'
 import { StatRow } from '@/components/StatRow'
-import { fmt, IN_SILICO_LINE } from '@/lib/format'
+import { fmt, IN_SILICO_LINE, versionOrigin } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/state/run'
 import { runProblem } from '@/state/runStatus'
@@ -65,10 +65,6 @@ const STATUS_WORD: Record<RunStatus, string> = {
   done: '● done', running: '◐ running', queued: '○ waiting', failed: '✕ failed',
 }
 
-const TRIGGER_WORD: Record<VersionMeta['trigger'], string> = {
-  seed: 'Bundled snapshot', user: 'New collection', fetch_more: 'Fetch more', auto: 'Automatic fetch',
-}
-
 /** The landing page: what the system does, mapped to the course requirements, and which run to explore. */
 export function Home() {
   const run = useRun()
@@ -96,7 +92,7 @@ export function Home() {
     { key: 'disease', label: 'Disease', render: (m) => <>{m.disease_name} <span className="text-ink-muted">{m.disease_id}</span></> },
     { key: 'version', label: 'Version', num: true, render: (m) => `v${m.version}` },
     { key: 'status', label: 'Status', render: (m) => STATUS_WORD[m.status] ?? m.status },
-    { key: 'trigger', label: 'Origin', render: (m) => TRIGGER_WORD[m.trigger] ?? m.trigger },
+    { key: 'trigger', label: 'Origin', render: (m) => versionOrigin(m) },
     { key: 'created', label: 'Created', render: (m) => m.created_at.slice(0, 10) },
     { key: 'auroc', label: 'Best AUROC', num: true, render: (m) => fmt(m.best_auroc, 2) },
     { key: 'open', label: '', render: (m) => {

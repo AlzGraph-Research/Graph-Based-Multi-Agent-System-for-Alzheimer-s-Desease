@@ -1,5 +1,5 @@
 import type { VersionMeta } from '@/api/types'
-import { RUN_GLYPH, SETTING_LABEL, settingValue, TRIGGER_LABEL } from '@/lib/format'
+import { RUN_GLYPH, SETTING_LABEL, settingValue, versionOrigin } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/state/run'
 
@@ -37,7 +37,7 @@ export function VersionPicker() {
                                     selected && 'bg-panel')}>
                 <span className="flex w-full items-baseline gap-1.5">
                   <span className={cn('font-semibold', selected ? 'text-primary' : 'text-ink')}>v{m.version}</span>
-                  <span className="text-ink-muted">{TRIGGER_LABEL[m.trigger] ?? m.trigger}</span>
+                  <span className="text-ink-muted">{versionOrigin(m)}</span>
                   {run.default_version === m.version && (
                     <span className="text-[0.68rem] text-ink-muted">· latest</span>
                   )}
