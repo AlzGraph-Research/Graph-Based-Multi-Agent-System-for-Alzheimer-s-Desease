@@ -188,6 +188,42 @@ Tests:
 Answers are in-silico hypotheses from a knowledge graph. They are not findings and not medical
 advice.
 
+## Web platform
+
+A FastAPI backend (`alzgraph.api`) with a React frontend (`web/`): browse a disease's
+collection runs agent by agent, explore the knowledge graph, run discoveries of new pathways,
+read reports and evaluation, and ask the agents. Runs are versioned in a file store that can
+sync to a private Hugging Face dataset. On first start the app seeds the pinned Alzheimer
+snapshot and findings.
+
+### Run locally
+
+Development (Vite on http://localhost:5173 proxies `/api` to port 8000):
+
+```bash
+PORT=8000 .venv/Scripts/python -m alzgraph.api   # needs: pip install -e ".[api]"
+npm --prefix web run dev
+```
+
+Or the production image on http://localhost:7860:
+
+```bash
+docker build -t alzgraph-web . && docker run -p 7860:7860 alzgraph-web
+```
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `7860` | Port the server listens on (`0.0.0.0`). |
+| `ALZGRAPH_DATA_ROOT` | `data/platform` | Run store directory. |
+| `ALZGRAPH_STATIC_DIR` | `web/dist` | Built frontend to serve (skipped if missing). |
+| `ALZGRAPH_APP_CACHE` | `~/.cache/alzgraph` | Download cache for the pinned seed files. |
+| `LLM_API_KEY`, `LLM_MODEL` | unset | Chat and discovery; without a key they show "not configured". |
+| `NCBI_API_KEY`, `NCBI_EMAIL` | unset | PubMed collection. |
+| `HF_TOKEN`, `ALZGRAPH_HF_DATASET` | unset | Sync the store with a private HF dataset; unset means local only. |
+| `APP_SESSION_LIMIT`, `APP_DAILY_LIMIT`, `APP_DAILY_RUNS` | `5`, `20`, `3` | Usage limits. |
+
+Deploying to a Hugging Face Space: see [deploy/hf-space/README.md](deploy/hf-space/README.md).
+
 ## Web app (Phase 3)
 
 A Streamlit research workbench over the data snapshot, with six pages: Home (what the app is

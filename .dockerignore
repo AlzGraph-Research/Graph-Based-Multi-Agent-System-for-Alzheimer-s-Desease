@@ -1,0 +1,24 @@
+# Only pyproject.toml, src/ and web/ go into the image.
+.git
+.github
+.venv
+venv
+.env
+.env.*
+.claude
+.superpowers
+CLAUDE.md
+**/__pycache__
+**/*.py[cod]
+*.egg-info
+.pytest_cache
+data
+dist
+build
+reports
+app
+tests
+docs
+*.pdf
+web/node_modules
+web/dist
