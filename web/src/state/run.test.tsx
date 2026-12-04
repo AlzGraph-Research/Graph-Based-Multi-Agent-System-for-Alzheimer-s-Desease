@@ -105,7 +105,8 @@ describe('RunProvider live run', () => {
       </MemoryRouter>,
     )
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('queued|queued|-'))
-    expect(FakeEventSource.instances.map((e) => e.url)).toEqual(['/api/runs/D1/v/1/events'])
+    // the stream opens in an effect after the render that shows the status
+    await waitFor(() => expect(FakeEventSource.instances.map((e) => e.url)).toEqual(['/api/runs/D1/v/1/events']))
     const es = FakeEventSource.instances[0]
     act(() => es.emit('agent', { seq: 1, type: 'agent', agent: 'opentargets', status: 'running',
                                  message: 'collecting', counts: {} }))
@@ -116,5 +117,29 @@ describe('RunProvider live run', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('done|-|-'))
     expect(fetchMock).toHaveBeenCalledTimes(2)
     expect(FakeEventSource.instances).toHaveLength(1)
+  })
+
+  it("polls the runs while another version collects, e.g. the Orchestrator's automatic follow-up", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      runs = [{ disease_id: 'D1', disease_name: 'Disease one', default_version: 1,
+                versions: [version(1), { ...version(2, 'running'), trigger: 'auto', parent: 1 }] }]
+      render(
+        <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+          <RunProvider><LiveProbe /></RunProvider>
+        </MemoryRouter>,
+      )
+      await waitFor(() => expect(screen.getByRole('status').textContent).toBe('done|-|-'))
+      expect(FakeEventSource.instances).toEqual([]) // the selected version is done: no stream
+      expect(fetchMock).toHaveBeenCalledTimes(1)
+      runs = [{ ...runs[0], default_version: 2,
+                versions: [version(1), { ...version(2), trigger: 'auto', parent: 1 }] }]
+      await act(() => vi.advanceTimersByTimeAsync(3000))
+      expect(fetchMock).toHaveBeenCalledTimes(2)
+      await act(() => vi.advanceTimersByTimeAsync(9000))
+      expect(fetchMock).toHaveBeenCalledTimes(2) // nothing collects any more: polling stopped
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

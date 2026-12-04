@@ -3,25 +3,18 @@ import type { RunStatus } from '@/api/types'
 import {
   Select,
   SelectContent,
-  SelectGroup,
   SelectItem,
-  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
+import { VersionPicker } from '@/components/VersionPicker'
+import { RUN_GLYPH } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/state/run'
 import { NAV } from './nav'
 
-const GLYPH: Record<RunStatus, { glyph: string; label: string; className: string }> = {
-  done: { glyph: '●', label: 'done', className: 'text-ok' },
-  running: { glyph: '◐', label: 'running', className: 'text-primary' },
-  queued: { glyph: '○', label: 'waiting', className: 'text-ink-muted' },
-  failed: { glyph: '✕', label: 'failed', className: 'text-destructive' },
-}
-
 function StatusGlyph({ status }: { status: RunStatus | undefined }) {
-  const g = GLYPH[status ?? 'queued'] ?? GLYPH.queued
+  const g = RUN_GLYPH[status ?? 'queued'] ?? RUN_GLYPH.queued
   return (
     <span className={cn('ml-auto text-[0.75rem] leading-none', g.className)} title={g.label}>
       <span aria-hidden="true">{g.glyph}</span>
@@ -30,47 +23,35 @@ function StatusGlyph({ status }: { status: RunStatus | undefined }) {
   )
 }
 
-function RunSelector() {
-  const { runs, diseaseId, version, loading, error, setRun, live } = useRun()
-  const value = diseaseId && version !== null ? `${diseaseId}|${version}` : undefined
+/** The disease to explore; its data versions are listed below it (VersionPicker). */
+function DiseaseSelector() {
+  const { runs, diseaseId, loading, error, setRun } = useRun()
   const empty = !loading && runs.length === 0
+  const known = runs.some((r) => r.disease_id === diseaseId)
 
   return (
-    <div className="mb-5">
+    <div className="mb-3">
       <label id="run-label" className="mb-1 block text-[0.68rem] tracking-[0.08em] text-ink-muted">
-        DISEASE · DATA VERSION
+        DISEASE
       </label>
       <Select
-        value={value}
-        onValueChange={(v) => {
-          const i = v.lastIndexOf('|')
-          setRun(v.slice(0, i), Number(v.slice(i + 1)))
+        value={known ? diseaseId! : undefined}
+        onValueChange={(d) => {
+          const run = runs.find((r) => r.disease_id === d)
+          if (!run || run.versions.length === 0) return
+          setRun(d, run.default_version ?? run.versions[run.versions.length - 1].version)
         }}
         disabled={loading || empty}
       >
         <SelectTrigger aria-labelledby="run-label" size="sm" className="w-full bg-white text-[0.8rem]">
           <SelectValue placeholder={loading ? 'Loading runs…' : error ? 'Runs unavailable'
-                                     : empty ? 'No runs yet' : 'Choose a run'} />
+                                     : empty ? 'No runs yet' : 'Choose a disease'} />
         </SelectTrigger>
         <SelectContent position="popper" className="min-w-(--radix-select-trigger-width)">
           {runs.map((r) => (
-            <SelectGroup key={r.disease_id}>
-              {runs.length > 1 && <SelectLabel>{r.disease_name}</SelectLabel>}
-              {[...r.versions].reverse().map((m) => {
-                // the selected version's live events are newer than the listed meta
-                const selected = m.disease_id === diseaseId && m.version === version
-                const status = selected && live ? live.status : m.status
-                return (
-                  <SelectItem key={m.version} value={`${r.disease_id}|${m.version}`}
-                              className="text-[0.8rem]">
-                    {r.disease_name} v{m.version}
-                    {status !== 'done' && (
-                      <span className="text-ink-muted"> · {GLYPH[status]?.label ?? status}</span>
-                    )}
-                  </SelectItem>
-                )
-              })}
-            </SelectGroup>
+            <SelectItem key={r.disease_id} value={r.disease_id} className="text-[0.8rem]">
+              {r.disease_name}
+            </SelectItem>
           ))}
         </SelectContent>
       </Select>
@@ -93,7 +74,8 @@ export function Sidebar() {
         Graph-based multi-agent discovery of disease mechanisms
       </p>
 
-      <RunSelector />
+      <DiseaseSelector />
+      <VersionPicker />
 
       {NAV.map((group) => (
         <div key={group.title} className="mb-4">

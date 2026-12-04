@@ -63,3 +63,31 @@ export const ACTIONS: Record<string, string> = {
   fetch_more_literature: 'fetch more literature',
   answer_with_caveat: 'continue with a caveat',
 }
+
+/** Status glyphs of a run version: ● done, ◐ running, ○ waiting, ✕ failed. */
+export const RUN_GLYPH: Record<string, { glyph: string; label: string; className: string }> = {
+  done: { glyph: '●', label: 'done', className: 'text-ok' },
+  running: { glyph: '◐', label: 'running', className: 'text-primary' },
+  queued: { glyph: '○', label: 'waiting', className: 'text-ink-muted' },
+  failed: { glyph: '✕', label: 'failed', className: 'text-destructive' },
+}
+
+/** How a run version came about (VersionMeta.trigger). */
+export const TRIGGER_LABEL: Record<string, string> = {
+  user: 'Initial', fetch_more: 'Fetch more', auto: 'Automatic (Orchestrator)', seed: 'Seed',
+}
+
+/** Readable names of the collection settings a fetch-more can change. */
+export const SETTING_LABEL: Record<string, string> = {
+  seed_min_score: 'Minimum association score',
+  max_seeds: 'Maximum seed genes',
+  partners_per_seed: 'Partners per seed',
+  string_min_score: 'Minimum confidence',
+  include_kegg: 'Include KEGG pathways',
+  refresh: 'Re-fetch pathway data',
+  papers_per_gene: 'Papers per gene',
+}
+
+/** A setting's value for display: booleans as yes/no. */
+export const settingValue = (v: unknown): string =>
+  typeof v === 'boolean' ? (v ? 'yes' : 'no') : v === null || v === undefined ? '–' : String(v)

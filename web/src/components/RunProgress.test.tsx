@@ -55,6 +55,16 @@ describe('RunProgress', () => {
     expect(screen.getByText(/1 of 2 data gates pass/)).toBeTruthy()
   })
 
+  it('keeps one row per gate, with its latest result', () => {
+    const gate = (seq: number, passed: boolean, message: string): CollectEvent =>
+      ({ seq, type: 'gate', name: 'enough_seeds', passed, flagged: [], metrics: {}, message })
+    render(<RunProgress events={[...RUNNING, gate(4, false, 'first'), gate(5, true, 'second')]}
+                        status="running" diseaseId="EFO_1" version={1} />)
+    expect(screen.queryByText('first')).toBeNull()
+    expect(screen.getByText('second')).toBeTruthy()
+    expect(screen.getByText(/1 of 1 data gates pass/)).toBeTruthy()
+  })
+
   it('shows the error of a failed run', () => {
     const events: CollectEvent[] = [
       ...RUNNING,

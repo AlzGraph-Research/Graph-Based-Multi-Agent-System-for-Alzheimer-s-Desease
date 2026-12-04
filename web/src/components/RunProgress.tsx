@@ -114,14 +114,16 @@ export function RunProgress({ events, status, diseaseId, version }: {
 }) {
   const agents = new Map<AgentName, AgentEvent>()
   const stages = new Map<StageName, StageEvent>()
-  const gates: GateEvent[] = []
+  // one row per gate: a gate reported again (e.g. after a reconnect) keeps its latest result
+  const gateByName = new Map<string, GateEvent>()
   let finished: RunFinishedEvent | undefined
   for (const e of events) {
     if (e.type === 'agent') agents.set(e.agent, e)
     else if (e.type === 'stage') stages.set(e.stage, e)
-    else if (e.type === 'gate') gates.push(e)
+    else if (e.type === 'gate') gateByName.set(e.name, e)
     else if (e.type === 'finished') finished = e
   }
+  const gates = [...gateByName.values()]
   const waiting = status === 'queued' && events.length === 0
   const position = useQueuePosition(diseaseId, version, waiting)
 

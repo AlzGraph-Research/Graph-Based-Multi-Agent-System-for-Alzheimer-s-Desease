@@ -94,6 +94,19 @@ export interface RunFinishedEvent {
 /** GET /api/runs/{did}/v/{n}/events */
 export type CollectEvent = AgentEvent | StageEvent | GateEvent | RunFinishedEvent
 
+/** GET /api/settings/schema: what each agent's fetch-more form may change. */
+export interface SettingsSchema {
+  /** agent -> the settings it may change ("refresh" re-fetches the pathway data) */
+  fetch_more: Record<AgentName, string[]>
+  ranges: Record<string, { min: number; max: number; type: 'int' | 'float' }>
+  defaults: Record<string, number | boolean>
+  /** agent -> the steps its fetch-more reruns, in pipeline order */
+  reruns: Record<AgentName, string[]>
+}
+
+/** POST /api/runs/{did}/fetch-more with `gene`: papers added, or an /api/ask-style refusal. */
+export type TargetedSearchReply = { added: number } | { status: string; message: string; result: null }
+
 /** GET /api/runs/{did} */
 export interface RunVersions {
   default_version: number | null

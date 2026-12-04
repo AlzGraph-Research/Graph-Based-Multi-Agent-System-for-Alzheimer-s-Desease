@@ -24,7 +24,7 @@ const STEPS: Step[] = [
     step: '1 · Collect',
     requirement: 'Collect data with one agent per source',
     system: <>Four agents: <b>Open Targets</b> (disease–gene associations), <b>STRING</b>{' '}
-      (protein–protein interactions), <b>Pathways</b> (Reactome; KEGG later) and <b>PubMed</b>{' '}
+      (protein–protein interactions), <b>Pathways</b> (Reactome and KEGG) and <b>PubMed</b>{' '}
       (literature co-mentions and evidence papers).</>,
     pages: [
       { to: '/collect/opentargets', label: 'Open Targets' },

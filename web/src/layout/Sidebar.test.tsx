@@ -1,6 +1,6 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VersionMeta } from '@/api/types'
 import { RunContext, type RunState } from '@/state/run'
 import { Sidebar } from './Sidebar'
@@ -76,5 +76,25 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: /STRING/ }).textContent).toContain('●')
     expect(screen.getByRole('link', { name: /Pathways/ }).textContent).toContain('◐')
     expect(screen.getByRole('link', { name: /PubMed/ }).textContent).toContain('○')
+  })
+
+  it('lists the versions newest first with origin, changes and status; picking selects', () => {
+    const setRun = vi.fn()
+    const v1 = { ...meta, version: 1, status: 'done' as const, trigger: 'seed' as const, parent: null }
+    const v2 = { ...meta, version: 2, status: 'done' as const, trigger: 'seed' as const,
+                 changed: { include_kegg: [false, true] as [unknown, unknown] } }
+    const v3 = { ...meta, version: 3, status: 'running' as const, trigger: 'auto' as const, parent: 2 }
+    renderSidebar({ ...state, setRun, version: 2, meta: v2,
+                    runs: [{ ...state.runs[0], default_version: 2, versions: [v1, v2, v3] }] })
+    const list = screen.getByRole('list', { name: 'DATA VERSION' })
+    const items = within(list).getAllByRole('button')
+    expect(items.map((b) => b.textContent?.slice(0, 2))).toEqual(['v3', 'v2', 'v1'])
+    expect(items[0].textContent).toContain('Automatic (Orchestrator)')
+    expect(items[0].textContent).toContain('◐')
+    expect(items[1].textContent).toContain('Include KEGG pathways no → yes')
+    expect(items[1].getAttribute('aria-current')).toBe('true')
+    expect(items[2].textContent).toContain('Seed')
+    fireEvent.click(items[0])
+    expect(setRun).toHaveBeenCalledWith(meta.disease_id, 3)
   })
 })

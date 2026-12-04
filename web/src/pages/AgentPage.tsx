@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useParams } from 'react-router'
 import { AGENTS, type AgentName, type AgentPage as AgentPageData } from '@/api/types'
 import { useApi } from '@/api/useApi'
@@ -6,6 +6,7 @@ import { FetchMorePanel } from '@/components/FetchMorePanel'
 import { Notice } from '@/components/Notice'
 import { PageHeader } from '@/components/PageHeader'
 import { StatRow } from '@/components/StatRow'
+import { IN_SILICO_LINE } from '@/lib/format'
 import { useRun } from '@/state/run'
 import { runProblem } from '@/state/runStatus'
 import { AgentFindings } from './agentFindings'
@@ -37,9 +38,10 @@ const INFO: Record<AgentName, AgentInfo> = {
   pathways: {
     title: 'Pathways (Reactome + KEGG)',
     intro: () => <>
-      The Pathways agent looks up the <b>Reactome</b> pathways that each gene in the network belongs
-      to (KEGG pathways will be added later). Pathway membership links genes to biological
-      processes, so whole pathways can be ranked by how close they sit to the seed genes.
+      The Pathways agent looks up the <b>Reactome</b> pathways and, when the version includes them,
+      the <b>KEGG</b> pathways that each gene in the network belongs to (KEGG’s Human Diseases maps
+      are left out of the ranking). Pathway membership links genes to biological processes, so
+      whole pathways can be ranked by how close they sit to the seed genes.
     </>,
   },
   pubmed: {
@@ -62,7 +64,8 @@ export function AgentPage() {
   const problem = known ? runProblem(run, agent) : null
   const path = known && !problem
     ? `/runs/${encodeURIComponent(run.diseaseId!)}/v/${run.version}/agents/${agent}` : null
-  const { data, error, loading } = useApi<AgentPageData>(path)
+  const [reload, setReload] = useState(0)
+  const { data, error, loading } = useApi<AgentPageData>(path, { reload })
 
   if (!known) {
     return (
@@ -85,7 +88,7 @@ export function AgentPage() {
       </section>
 
       {problem && <Notice tone={problem.tone} className="mt-6">{problem.text}</Notice>}
-      {loading && <Notice className="mt-6">Loading what the agent collected…</Notice>}
+      {loading && !data && <Notice className="mt-6">Loading what the agent collected…</Notice>}
       {error && (
         <Notice tone="error" className="mt-6">
           The server could not load this agent’s data ({error}).
@@ -97,7 +100,8 @@ export function AgentPage() {
           <AgentFindings agent={agent} page={data} />
         </>
       )}
-      <FetchMorePanel agent={agent} />
+      <FetchMorePanel agent={agent} onChanged={() => setReload((n) => n + 1)} />
+      <p className="caption mt-10 border-t border-rule pt-3 italic">{IN_SILICO_LINE}</p>
     </article>
   )
 }

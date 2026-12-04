@@ -37,6 +37,19 @@ const STRING_PAGE: AgentPageData<'string'> = {
   },
 }
 
+const SCHEMA = {
+  fetch_more: { opentargets: [], string: ['partners_per_seed', 'string_min_score'], pathways: [],
+                pubmed: [] },
+  ranges: { partners_per_seed: { min: 5, max: 50, type: 'int' },
+            string_min_score: { min: 400, max: 950, type: 'int' } },
+  defaults: { partners_per_seed: 10, string_min_score: 700 },
+  reruns: { opentargets: [], string: ['string', 'ranking'], pathways: [], pubmed: [] },
+}
+
+/** The calls that fetched agent data (the fetch-more panel also loads its settings schema). */
+const dataCalls = (m: ReturnType<typeof vi.fn>) =>
+  m.mock.calls.filter(([u]) => !String(u).endsWith('/settings/schema'))
+
 function renderAt(path: string, run: RunState = state()) {
   return render(
     <MemoryRouter initialEntries={[path]}>
@@ -52,7 +65,8 @@ function renderAt(path: string, run: RunState = state()) {
 describe('AgentPage', () => {
   let fetchMock: ReturnType<typeof vi.fn>
   beforeEach(() => {
-    fetchMock = vi.fn(async () => new Response(JSON.stringify(STRING_PAGE)))
+    fetchMock = vi.fn(async (url: string) => new Response(JSON.stringify(
+      String(url).endsWith('/settings/schema') ? SCHEMA : STRING_PAGE)))
     vi.stubGlobal('fetch', fetchMock)
   })
   afterEach(() => {
@@ -70,12 +84,15 @@ describe('AgentPage', () => {
     expect(screen.getByTestId('cyto-graph')).toBeTruthy()
     expect(screen.getByText(/What this agent does/)).toBeTruthy()
     expect(screen.getByText(/protein–protein interactions/)).toBeTruthy()
-    expect(String(fetchMock.mock.calls[0][0])).toBe('/api/runs/MONDO_0004975/v/1/agents/string')
+    expect(String(dataCalls(fetchMock)[0][0])).toBe('/api/runs/MONDO_0004975/v/1/agents/string')
+    expect(await screen.findByLabelText('Partners per seed')).toBeTruthy()
+    expect(screen.getByText(/in-silico hypotheses/)).toBeTruthy()
   })
 
   it('shows the API error detail in a notice instead of crashing', async () => {
-    fetchMock.mockImplementation(async () =>
-      new Response(JSON.stringify({ detail: 'version is running' }), { status: 409 }))
+    fetchMock.mockImplementation(async (url: string) => String(url).endsWith('/settings/schema')
+      ? new Response(JSON.stringify(SCHEMA))
+      : new Response(JSON.stringify({ detail: 'version is running' }), { status: 409 }))
     renderAt('/collect/string')
     expect((await screen.findByRole('alert')).textContent).toContain('version is running')
   })
@@ -83,13 +100,13 @@ describe('AgentPage', () => {
   it('explains an unknown version instead of fetching', () => {
     renderAt('/collect/string', state({ meta: null, version: 7 }))
     expect(screen.getByText(/v7/)).toBeTruthy()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(dataCalls(fetchMock)).toEqual([])
   })
 
   it('explains a version that is still collecting', () => {
     renderAt('/collect/string', state({ meta: { ...meta, status: 'running',
                                                  agents: { string: 'running' } } }))
     expect(screen.getByText(/still collecting/)).toBeTruthy()
-    expect(fetchMock).not.toHaveBeenCalled()
+    expect(dataCalls(fetchMock)).toEqual([])
   })
 })

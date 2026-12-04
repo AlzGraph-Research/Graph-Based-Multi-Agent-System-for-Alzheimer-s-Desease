@@ -104,6 +104,17 @@ export function RunProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t)
   }, [collecting, stream.error, load])
 
+  // Another version collects (e.g. the Orchestrator's automatic follow-up of the selected
+  // one, trigger "auto"): poll the runs so its status, and the end of it, show up.
+  const otherLive = runs.some((r) => r.versions.some((m) =>
+    (m.status === 'queued' || m.status === 'running') &&
+    !(m.disease_id === meta?.disease_id && m.version === meta?.version)))
+  useEffect(() => {
+    if (!otherLive) return
+    const t = setInterval(() => void load(), POLL_MS)
+    return () => clearInterval(t)
+  }, [otherLive, load])
+
   const setRun = useCallback((d: string, v: number) => {
     setParams((p) => {
       const next = new URLSearchParams(p)
