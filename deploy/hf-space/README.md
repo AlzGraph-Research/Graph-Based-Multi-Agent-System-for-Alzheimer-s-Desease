@@ -42,7 +42,7 @@ Add these under the Space's **Settings → Variables and secrets** (as secrets):
 | `NCBI_API_KEY` | NCBI E-utilities key for PubMed collection. |
 | `NCBI_EMAIL` | Contact e-mail NCBI asks for. |
 | `APP_SESSION_LIMIT` | Optional. Questions per browser session (default 5). |
-| `APP_DAILY_LIMIT` | Optional. Questions and discoveries per UTC day (default 20). |
+| `APP_DAILY_LIMIT` | Optional. Questions, discoveries and targeted PubMed searches per UTC day, shared (default 20). |
 | `APP_DAILY_RUNS` | Optional. Collection runs per UTC day (default 3). |
 
 Without `HF_TOKEN` or `ALZGRAPH_HF_DATASET` the app runs with a local store only, which a
