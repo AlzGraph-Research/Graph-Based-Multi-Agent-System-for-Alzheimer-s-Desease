@@ -170,9 +170,14 @@ class RunStore:
             for v in self.versions(did):
                 if v.status in ("queued", "running"):
                     v.status, v.error, v.finished_at = "failed", INTERRUPTED, now_utc()
+                    v.agents = {a: "failed" if s in ("queued", "running") else s
+                                for a, s in v.agents.items()}
                     self.save(v)
         for d in self._all_discoveries():
             if d.get("status") in ("queued", "running"):
+                events = d.setdefault("events", [])
+                events.append({"type": "finished", "status": "failed", "error": INTERRUPTED,
+                               "seq": len(events) + 1})
                 d.update(status="failed", error=INTERRUPTED, finished_at=now_utc())
                 self.save_discovery(d)
 

@@ -132,3 +132,23 @@ def test_new_version_records_changes_as_old_new_pairs(store):
     assert v2.changed == {"max_seeds": [SEED_SETTINGS["max_seeds"], 100]}
     v3 = store.new_version(DID, "Test disease", {"max_seeds": 100}, None, "user")
     assert v3.changed == {}
+
+
+def test_interrupted_discovery_gets_a_finished_event(store):
+    from alzgraph.api.store import INTERRUPTED
+    store.save_discovery({"id": "d2", "disease_id": DID, "status": "running", "events": [
+        {"type": "step", "step": "candidates", "status": "running", "seq": 1}]})
+    doc = RunStore(store.root).discovery("d2")
+    assert doc["events"][-1] == {"type": "finished", "status": "failed", "error": INTERRUPTED,
+                                 "seq": 2}
+
+
+def test_interrupted_version_fails_its_unfinished_agents(store):
+    v2 = store.new_version(DID, "Test disease", {}, 1, "user")
+    v2.status = "running"
+    v2.agents = {"opentargets": "done", "string": "running", "pathways": "queued",
+                 "pubmed": "queued"}
+    store.save(v2)
+    got = RunStore(store.root).get(DID, 2)
+    assert got.agents == {"opentargets": "done", "string": "failed", "pathways": "failed",
+                          "pubmed": "failed"}

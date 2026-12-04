@@ -30,6 +30,17 @@ def _doc(request: Request, discovery_id: str) -> dict:
     return doc
 
 
+def _with_finished(doc: dict) -> list[dict]:
+    """A final discovery's events always end with a `finished` event; one that lacks it (an
+    older doc failed by the restart sweep) gets a synthetic one from the doc."""
+    events = list(doc.get("events") or [])
+    if doc.get("status") in FINAL and not any(e.get("type") == "finished" for e in events):
+        seq = events[-1]["seq"] + 1 if events else 1
+        events.append({"type": "finished", "status": doc["status"], "error": doc.get("error"),
+                       "seq": seq})
+    return events
+
+
 def build_router() -> APIRouter:
     r = APIRouter(prefix="/api")
 
@@ -65,7 +76,7 @@ def build_router() -> APIRouter:
 
         def fetch(after: int) -> list[dict]:
             doc = store.discovery(discovery_id) or {}
-            return [e for e in doc.get("events", []) if e["seq"] > after]
+            return [e for e in _with_finished(doc) if e["seq"] > after]
 
         def finished() -> bool:
             return (store.discovery(discovery_id) or {}).get("status") in FINAL

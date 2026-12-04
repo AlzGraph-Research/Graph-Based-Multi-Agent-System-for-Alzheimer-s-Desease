@@ -181,3 +181,28 @@ def test_step_start_is_saved_so_progress_shows_live(cfg, store, monkeypatch):
     events = c.get(f"/api/discoveries/{did}").json()["events"]
     running = [e["seq"] for e in events if e.get("status") == "running"]
     assert running and all(seq in saved_last for seq in running)
+
+
+def _sse_events(c, did):
+    with c.stream("GET", f"/api/discoveries/{did}/events") as r:
+        body = "".join(r.iter_text())
+    import json
+    return [json.loads(line.split(":", 1)[1]) for line in body.splitlines()
+            if line.startswith("data:")]
+
+
+def test_sse_ends_a_failed_discovery_without_finished_event(cfg, store):
+    store.save_discovery({"id": "c" * 32, "disease_id": "X", "status": "failed",
+                          "error": "interrupted by a server restart",
+                          "events": [{"seq": 1, "type": "step"}]})
+    c = TestClient(_app(cfg, store, _llm))
+    events = _sse_events(c, "c" * 32)
+    assert events[-1] == {"type": "finished", "status": "failed",
+                          "error": "interrupted by a server restart", "seq": 2}
+
+
+def test_sse_keeps_a_real_finished_event(cfg, store):
+    store.save_discovery({"id": "d" * 32, "disease_id": "X", "status": "done", "events": [
+        {"seq": 1, "type": "finished", "status": "done", "error": None}]})
+    c = TestClient(_app(cfg, store, _llm))
+    assert [e["seq"] for e in _sse_events(c, "d" * 32)] == [1]
