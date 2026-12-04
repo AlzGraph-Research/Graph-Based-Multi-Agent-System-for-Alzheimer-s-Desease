@@ -5,6 +5,7 @@ import dataclasses
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import zipfile
@@ -121,8 +122,14 @@ def _agent_files(agent: str, settings: CollectSettings) -> list[str]:
     return [SOURCE_FILES[agent]]
 
 
+# the query string of a URL in an error text: NCBI's carry the contact email and API key
+_URL_QUERY = re.compile(r"(https?://[^\s?#]+)[?#]\S*")
+
+
 def _error(e: Exception) -> str:
-    return f"{type(e).__name__}: {str(e)[:200]}"
+    """Public error text (meta.error, events): URL query strings dropped, keys redacted."""
+    text = redact_secrets(_URL_QUERY.sub(r"\1", str(e)))
+    return f"{type(e).__name__}: {text[:200]}"
 
 
 class _Run:
@@ -409,7 +416,7 @@ def _auto_round(run: _Run, settings: CollectSettings,
                              for_disease(meta.disease_name, meta.disease_id).collect,
                              _decision_input(meta, settings), CollectDecision)
     except Exception as e:  # noqa: BLE001 - a model failure never fails the version
-        error = redact_secrets(_error(e))
+        error = _error(e)
         logger.warning("the Orchestrator could not decide on %s v%s: %s",
                        meta.disease_id, meta.version, error)
         run.emit({"type": "decision", "accepted": False,

@@ -354,3 +354,24 @@ def test_unplanned_pathways_agent_reuses_parent_kegg(store, fake_steps, monkeypa
     assert "pathways" not in calls and "kegg" not in calls
     snap = load_snapshot(store.snapshot_path(DID, out.version))
     assert snap.sources["kegg"] == tiny_kegg()
+
+
+def test_collect_error_hides_url_query_strings_and_keys(store, fake_steps, monkeypatch):
+    import requests
+
+    def boom(st_data, work, refresh):
+        raise requests.HTTPError(
+            "429 Client Error: Too Many Requests for url: https://eutils.ncbi.nlm.nih.gov/"
+            "entrez/eutils/esearch.fcgi?db=pubmed&term=APOE&email=x@y.org&api_key=secret123")
+
+    monkeypatch.setattr(collect, "step_reactome", boom)
+    out, events = _run(store, _new(store))
+    assert out.status == "failed"
+    assert out.error == ("HTTPError: 429 Client Error: Too Many Requests for url: "
+                         "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi")
+    for text in [out.error, *(str(e) for e in events)]:
+        assert "secret123" not in text and "email=" not in text
+
+
+def test_error_text_redacts_keys():
+    assert "sk-abcdefghijkl" not in collect._error(RuntimeError("bad key sk-abcdefghijkl"))
