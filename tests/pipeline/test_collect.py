@@ -226,3 +226,81 @@ def test_unplanned_agent_reuses_parent_raw_file(store, fake_steps, monkeypatch, 
     assert "opentargets" not in calls and "string" in calls
     done = next(e for e in events if e["type"] == "agent" and e["agent"] == "opentargets")
     assert done["status"] == "done" and "v1" in done["message"]
+
+
+def test_done_version_is_immutable(store, fake_steps):
+    meta = _new(store)
+    _run(store, meta)
+    before = store.snapshot_path(DID, meta.version).read_bytes()
+    with pytest.raises(ValueError, match="done"):
+        collect_version(store, DID, meta.version, lambda e: None)
+    assert store.snapshot_path(DID, meta.version).read_bytes() == before
+    assert store.get(DID, meta.version).status == "done"
+
+
+def test_failed_version_retry_resets_and_discards_old_outputs(store, fake_steps, monkeypatch):
+    meta = _new(store)
+    vdir = store.version_dir(DID, meta.version)
+    (vdir / "raw").mkdir(parents=True)
+    (vdir / "raw" / "opentargets.json").write_text("{}", encoding="utf-8")
+    store.snapshot_path(DID, meta.version).write_bytes(b"old")
+    meta.status, meta.error, meta.finished_at = "failed", "old error", "2026-01-01"
+    meta.counts, meta.best_auroc, meta.gates = {"nodes": 1}, 0.9, [{"name": "x"}]
+    store.save(meta)
+
+    real_reactome = collect.step_reactome
+
+    def boom(st_data, work, refresh):
+        raise RuntimeError("reactome down")
+
+    monkeypatch.setattr(collect, "step_reactome", boom)
+    out, events = _run(store, meta)
+    assert out.status == "failed" and out.error == "RuntimeError: reactome down"
+    assert out.counts is None and out.best_auroc is None and out.gates == []
+    assert not store.snapshot_path(DID, meta.version).exists()
+    assert not (vdir / "raw").exists()
+
+    monkeypatch.setattr(collect, "step_reactome", real_reactome)
+    retried, _ = _run(store, store.get(DID, meta.version))
+    assert retried.status == "done" and retried.error is None
+
+
+def test_snapshot_holds_only_this_versions_evidence(store, fake_steps, monkeypatch, calls):
+    work = store.work_dir(DID)
+    write_json(work / "hypotheses.json", {"OLD": {"text": "stale"}})
+    papers = [{"pmid": str(i), "title": "t", "abstract": "a"} for i in range(4)]
+
+    def ev(genes, disease_name, work, k=5):
+        calls["evidence"] = (list(genes), disease_name, k)
+        data = {"P0": {"total_papers": 4, "papers": papers},
+                "STRAY": {"total_papers": 1, "papers": papers[:1]}}
+        write_json(work / "pubmed_evidence.json", data)
+        return data
+
+    monkeypatch.setattr(collect, "fetch_evidence", ev)
+    out, _ = _run(store, _new(store, papers_per_gene=2))
+    assert out.status == "done"
+    snap = load_snapshot(store.snapshot_path(DID, out.version))
+    assert set(snap.evidence) == {"P0"}
+    assert [p["pmid"] for p in snap.evidence["P0"]["papers"]] == ["0", "1"]
+    assert snap.hypotheses == {}
+
+
+def test_gate_error_fails_the_evidence_stage(store, fake_steps, monkeypatch):
+    def broken(sources, G, A):
+        raise KeyError("papers")
+
+    monkeypatch.setattr(collect, "sufficiency", broken)
+    out, events = _run(store, _new(store))
+    assert out.status == "failed"
+    assert {"type": "stage", "stage": "evidence", "status": "failed",
+            "message": out.error} in events
+
+
+def test_step_left_out_without_parent_fails_clearly(store, fake_steps, monkeypatch, calls):
+    monkeypatch.setattr(collect, "plan_steps",
+                        lambda meta, parent: set(collect.STEPS) - {"opentargets"})
+    out, _ = _run(store, _new(store))
+    assert out.status == "failed"
+    assert "no parent" in out.error and "opentargets" in out.error
+    assert calls == {}

@@ -7,10 +7,11 @@ import shutil
 import tempfile
 import zipfile
 from collections.abc import Callable
+from pathlib import Path
 
-from alzgraph.api.store import AGENTS, RunStore, VersionMeta, _best_auroc
+from alzgraph.api.store import AGENTS, RunStore, VersionMeta, best_auroc
 from alzgraph.graph.build import build_graph
-from alzgraph.io import now_utc, read_json
+from alzgraph.io import now_utc, read_json, write_json
 from alzgraph.pipeline.gates import sufficiency
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.ranking.analyze import analyze
@@ -26,6 +27,7 @@ STAGES = ("graph", "ranking", "evaluation", "evidence", "snapshot")
 STEPS = (*AGENTS, *STAGES)
 SOURCE_FILES = {"opentargets": "opentargets.json", "string": "string.json",
                 "pathways": "reactome.json", "pubmed": "pubmed_counts.json"}
+RESTARTABLE = ("queued", "failed")
 
 
 def plan_steps(meta: VersionMeta, parent_meta: VersionMeta | None) -> set[str]:
@@ -106,12 +108,28 @@ def _run_agent(agent: str, work, settings: CollectSettings, data: dict):
     return step_pubmed(data["opentargets"], data["string"], work, False)
 
 
+def _version_evidence(evidence: dict, genes: list, k: int) -> dict:
+    """The evidence of `genes` only, with at most `k` papers each."""
+    return {g: {**evidence[g], "papers": list(evidence[g].get("papers") or [])[:k]}
+            for g in genes if evidence.get(g)}
+
+
+def _discard_outputs(store: RunStore, meta: VersionMeta) -> None:
+    """A failed version never keeps a snapshot or raw/ files."""
+    vdir = store.version_dir(meta.disease_id, meta.version)
+    store.snapshot_path(meta.disease_id, meta.version).unlink(missing_ok=True)
+    shutil.rmtree(vdir / "raw", ignore_errors=True)
+
+
 def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -> None:
     store, meta = run.store, run.meta
     did, work = meta.disease_id, store.work_dir(meta.disease_id)
     work.mkdir(parents=True, exist_ok=True)
     vdir = store.version_dir(did, meta.version)
     plan = plan_steps(meta, parent)
+    if parent is None and plan != set(STEPS):
+        raise ValueError(f"steps {sorted(set(STEPS) - plan)} were left out of the plan, "
+                         f"but v{meta.version} has no parent version to reuse them from")
 
     data: dict = {"disease_id": did}
     for agent in AGENTS:
@@ -140,7 +158,7 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
                     f"top: {', '.join(A.top_genes[:5]) or 'none'}")
 
     run.stage_event("evaluation", "running", "scoring the ranking methods")
-    meta.best_auroc = _best_auroc({"summary": A.summary, "best_gene": A.best_gene})
+    meta.best_auroc = best_auroc({"summary": A.summary, "best_gene": A.best_gene})
     auroc = f"AUROC {meta.best_auroc:.3f}" if meta.best_auroc is not None else "AUROC n/a"
     run.stage_event("evaluation", "done",
                     f"best gene method {A.best_gene} ({auroc}), "
@@ -151,10 +169,10 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
     disease_name = data["opentargets"]["disease"]["name"]
     evidence = (fetch_evidence(A.top_genes, disease_name, work, k=settings.papers_per_gene)
                 if A.top_genes else {})
-    with_papers = sum(bool((evidence.get(g) or {}).get("papers")) for g in A.top_genes)
-    run.stage_event("evidence", "done",
-                    f"{with_papers} of {len(A.top_genes)} candidates have papers")
-
+    evidence = _version_evidence(evidence, A.top_genes, settings.papers_per_gene)
+    with_papers = sum(bool(evidence[g]["papers"]) for g in evidence)
+    # the sufficiency gates run inside the evidence stage (the literature gate needs the
+    # papers), so a gate error is reported as a failed "evidence" stage
     sources = {"opentargets": data["opentargets"], "string": data["string"],
                "reactome": data["pathways"], "pubmed_counts": data["pubmed"],
                "pubmed_evidence": evidence}
@@ -162,6 +180,9 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
     meta.gates = [r.to_dict() for r in reports]
     for r in reports:
         run.emit({"type": "gate", **r.to_dict()})
+    run.stage_event("evidence", "done",
+                    f"{with_papers} of {len(A.top_genes)} candidates have papers; "
+                    f"{sum(r.passed for r in reports)} of {len(reports)} data gates pass")
 
     run.stage_event("snapshot", "running", "writing the snapshot")
     vdir.mkdir(parents=True, exist_ok=True)
@@ -170,7 +191,14 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
     for name in SOURCE_FILES.values():
         shutil.copyfile(work / name, raw / name)
     with tempfile.TemporaryDirectory(dir=vdir) as tmp:
-        zpath = export_snapshot(work, tmp, G=G, A=A)
+        # export from a copy holding only this version's files: the shared work dir also has
+        # evidence for earlier versions' genes and may have a CLI hypotheses.json
+        src = Path(tmp) / "work"
+        src.mkdir()
+        for name in SOURCE_FILES.values():
+            shutil.copyfile(work / name, src / name)
+        write_json(src / "pubmed_evidence.json", evidence)
+        zpath = export_snapshot(src, Path(tmp) / "out", G=G, A=A)
         os.replace(zpath, store.snapshot_path(did, meta.version))
     with zipfile.ZipFile(store.snapshot_path(did, meta.version)) as z:
         meta.counts = json.loads(z.read("manifest.json"))["counts"]
@@ -179,16 +207,24 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
 
 def collect_version(store: RunStore, disease_id: str, version: int,
                     emit: Callable[[dict], None]) -> VersionMeta:
-    """Run the collection for an existing (queued) version and return its final meta.
+    """Run the collection for a queued (or, as a retry, failed) version and return its
+    final meta.
 
-    Never raises for collection errors: they end as status "failed" with a short error.
-    The snapshot and raw/ files are written before the meta is saved as "done".
+    Raises ValueError for a missing version or one that is running or done: a finished
+    version is immutable. Never raises for collection errors: they end as status "failed"
+    with a short error. The snapshot and raw/ files are written before the meta is saved as
+    "done".
     """
     meta = store.get(disease_id, version)
     if meta is None:
         raise ValueError(f"no version {version} for {disease_id}")
+    if meta.status not in RESTARTABLE:
+        raise ValueError(f"v{version} of {disease_id} is {meta.status}; only a queued or "
+                         f"failed version can be collected")
     run = _Run(store, meta, emit)
-    meta.status, meta.error, meta.finished_at = "running", None, None
+    meta.status, meta.agents = "running", {a: "queued" for a in AGENTS}
+    meta.counts, meta.best_auroc, meta.gates = None, None, []
+    meta.error, meta.finished_at = None, None
     store.save(meta)
     try:
         settings = CollectSettings.from_dict(meta.settings)
@@ -198,6 +234,11 @@ def collect_version(store: RunStore, disease_id: str, version: int,
     except Exception as e:
         logger.exception("collection of %s v%s failed", disease_id, version)
         meta.status, meta.error = "failed", _error(e)
+        meta.counts, meta.best_auroc = None, None
+        try:
+            _discard_outputs(store, meta)
+        except OSError:
+            logger.exception("outputs of failed %s v%s could not be removed", disease_id, version)
         if run.agent:
             run.agent_event(run.agent, "failed", meta.error)
         if run.stage:

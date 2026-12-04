@@ -287,7 +287,8 @@ class RunStore:
         return n
 
 
-def _best_auroc(analysis: dict) -> float | None:
+def best_auroc(analysis: dict) -> float | None:
+    """Mean AUROC of the best gene method in an analysis dict, or None when missing/NaN."""
     entry = analysis.get("summary", {}).get("gene_auroc", {}).get(analysis.get("best_gene"))
     mean = entry.get("mean") if isinstance(entry, dict) else None
     if mean is None or math.isnan(float(mean)):
@@ -312,6 +313,6 @@ def seed_alzheimer(store: RunStore, snapshot_zip: Path, findings_json: Path | No
             disease_id=did, disease_name=snap.manifest["disease_name"], version=1,
             status="done", agents={a: "done" for a in AGENTS}, settings={}, parent=None,
             changed={}, trigger="seed", created_at=now, finished_at=now,
-            counts=snap.manifest.get("counts"), best_auroc=_best_auroc(snap.analysis))
+            counts=snap.manifest.get("counts"), best_auroc=best_auroc(snap.analysis))
         store.save(meta)
     return meta
