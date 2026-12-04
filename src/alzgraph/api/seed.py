@@ -16,6 +16,8 @@ from .store import SEED_SETTINGS, RunStore, VersionMeta, seed_alzheimer
 logger = logging.getLogger(__name__)
 
 ALZHEIMER_ID = "MONDO_0004975"
+# a default discovery that failed this often is not retried at the next start
+MAX_DEFAULT_FAILURES = 2
 
 
 def _name(url: str) -> str:
@@ -99,12 +101,18 @@ def seed_kegg_version(store: RunStore, v1: VersionMeta, queue, jobs=None) -> Non
 
 def seed_discovery(store: RunStore, jobs, meta: VersionMeta) -> None:
     """Start one default discovery (`Focus()`) on a done seed version that has none yet (a
-    failed one is retried). It runs outside the public limits."""
+    failed one is retried, up to MAX_DEFAULT_FAILURES failures). It runs outside the public
+    limits."""
     if meta.status != "done":
         logger.warning("the KEGG seed version %s v%s failed (%s); v%s stays the default",
                        meta.disease_id, meta.version, meta.error, meta.parent)
         return
     if jobs.has_discovery(meta.disease_id, meta.version):
+        return
+    failed = jobs.failed_default_discoveries(meta.disease_id, meta.version)
+    if failed >= MAX_DEFAULT_FAILURES:
+        logger.warning("the default discovery on %s v%s failed %s times; it is not started "
+                       "again", meta.disease_id, meta.version, failed)
         return
     if jobs.start_unmetered(meta.disease_id, meta.version, Focus()):
         logger.info("started the default discovery on %s v%s (startup seed, outside the "

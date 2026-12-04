@@ -15,6 +15,8 @@ from .store import RunStore
 logger = logging.getLogger(__name__)
 
 SAVE_EVERY_S = 0.5
+# marks the startup seed's default discovery (started outside the public limits)
+SEED_TRIGGER = "seed"
 
 
 def _refusal(status: str, message: str) -> dict:
@@ -100,7 +102,7 @@ class Jobs:
                                 disease_id, version)
                     self.limits.llm_lock.release()
                     return
-                doc = self._new_doc(disease_id, version, focus)
+                doc = {**self._new_doc(disease_id, version, focus), "trigger": SEED_TRIGGER}
                 self.store.save_discovery(doc)
             except BaseException:
                 self.limits.llm_lock.release()
@@ -112,6 +114,12 @@ class Jobs:
         else:
             threading.Thread(target=body, name="seed-discovery", daemon=True).start()
         return True
+
+    def failed_default_discoveries(self, disease_id: str, version: int) -> int:
+        """How many default (startup seed) discoveries of the version failed."""
+        return sum(d.get("version") == version and d.get("status") == "failed"
+                   and d.get("trigger") == SEED_TRIGGER
+                   for d in self.store.discoveries(disease_id))
 
     def has_discovery(self, disease_id: str, version: int) -> bool:
         """The version has a discovery that did not fail (done, queued or running)."""

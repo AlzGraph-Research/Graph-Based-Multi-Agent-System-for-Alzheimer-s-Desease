@@ -459,6 +459,8 @@ export interface DiscoverySummary {
   created_at: string
   finished_at: string | null
   error?: string | null
+  /** "seed": the default discovery the startup seed ran (outside the public limits) */
+  trigger?: 'seed'
   n_cards: number
 }
 

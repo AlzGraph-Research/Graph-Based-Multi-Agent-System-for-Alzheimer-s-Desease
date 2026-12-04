@@ -169,3 +169,35 @@ def test_startup_reports_a_failed_kegg_seed_step(cfg, tmp_path, snapshot_zip, mo
     assert "Alzheimer KEGG v2 seeding failed" in caplog.text
     assert "starting without the Alzheimer run" not in caplog.text
     assert app.state.store.get(DID, 1).status == "done"
+
+
+def _failed_seed_discovery(store, i):
+    store.save_discovery({"id": f"f{i}", "disease_id": DID, "disease_name": "Test disease",
+                          "version": 2, "status": "failed", "trigger": "seed",
+                          "created_at": f"2026-12-0{i}", "events": []})
+
+
+@pytest.mark.parametrize("failed, started", [(1, True), (2, False)])
+def test_default_discovery_gives_up_after_two_failures(store, cfg, no_fetch, fake_steps,
+                                                       failed, started):
+    _, queue, jobs = _parts(store, cfg, llm_factory=lambda: None)
+    _seed(store, queue, jobs, no_fetch)  # v2 done, no LLM: no discovery
+    for i in range(failed):
+        _failed_seed_discovery(store, i + 1)
+    _, queue2, jobs2 = _parts(store, cfg)
+    _seed(store, queue2, jobs2, no_fetch)
+    done = [d for d in store.discoveries(DID) if d["status"] == "done"]
+    assert bool(done) is started
+    if started:
+        assert done[0]["trigger"] == "seed"
+
+
+def test_failed_user_discoveries_do_not_stop_the_default_one(store, cfg, no_fetch, fake_steps):
+    _, queue, jobs = _parts(store, cfg, llm_factory=lambda: None)
+    _seed(store, queue, jobs, no_fetch)
+    for i in (1, 2):
+        store.save_discovery({"id": f"u{i}", "disease_id": DID, "disease_name": "Test disease",
+                              "version": 2, "status": "failed", "created_at": f"2026-12-0{i}"})
+    _, queue2, jobs2 = _parts(store, cfg)
+    _seed(store, queue2, jobs2, no_fetch)
+    assert any(d["status"] == "done" for d in store.discoveries(DID))

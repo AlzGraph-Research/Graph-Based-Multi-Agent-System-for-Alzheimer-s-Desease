@@ -33,7 +33,7 @@ FILE_RETRIES, FILE_RETRY_S = 20, 0.05
 SEED_SETTINGS = {"seed_min_score": 0.5, "max_seeds": 300, "partners_per_seed": 10,
                  "string_min_score": 700, "include_kegg": False, "papers_per_gene": 5}
 DISCOVERY_SUMMARY = ("id", "disease_id", "disease_name", "version", "focus", "status",
-                     "created_at", "finished_at", "error")
+                     "created_at", "finished_at", "error", "trigger")
 
 
 class Remote(Protocol):
