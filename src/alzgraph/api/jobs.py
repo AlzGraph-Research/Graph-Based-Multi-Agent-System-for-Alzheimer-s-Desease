@@ -88,7 +88,8 @@ class Jobs:
 
         def emit(event: dict) -> None:
             doc["events"].append({**event, "type": "step", "seq": len(doc["events"]) + 1})
-            if time.monotonic() - last_save[0] >= SAVE_EVERY_S:
+            # A step start is always saved: the next event may be a minute away (LLM calls).
+            if event.get("status") == "running" or time.monotonic() - last_save[0] >= SAVE_EVERY_S:
                 last_save[0] = time.monotonic()
                 self.store.save_discovery(doc)
 

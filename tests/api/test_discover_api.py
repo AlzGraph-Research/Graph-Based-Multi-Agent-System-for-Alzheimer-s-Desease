@@ -165,3 +165,19 @@ def test_final_save_failure_does_not_double_release(cfg, store, monkeypatch):
     with pytest.raises(OSError):
         _start(TestClient(app), store)
     assert not app.state.limits.llm_lock.locked()
+
+
+def test_step_start_is_saved_so_progress_shows_live(cfg, store, monkeypatch):
+    saved_last = []
+    real = store.save_discovery
+
+    def spy(doc):
+        if doc["events"]:
+            saved_last.append(doc["events"][-1]["seq"])
+        real(doc)
+    monkeypatch.setattr(store, "save_discovery", spy)
+    c = TestClient(_app(cfg, store, _llm))
+    did = _start(c, store).json()["discovery_id"]
+    events = c.get(f"/api/discoveries/{did}").json()["events"]
+    running = [e["seq"] for e in events if e.get("status") == "running"]
+    assert running and all(seq in saved_last for seq in running)
