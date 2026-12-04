@@ -24,3 +24,9 @@ def test_refusal_uses_kb_disease(tiny_kb):  # tiny_kb disease name is "Test dise
                                           steps=[], focus_genes=[])]})
     r = answer_question("Tell me about diabetes", tiny_kb, fake)
     assert r.answer == prompts.for_disease("Test disease").refusal
+
+
+def test_plan_prompt_names_both_pathway_sources():
+    plan = prompts.ORCHESTRATOR_PLAN
+    assert "Reactome or KEGG pathways" in plan
+    assert "R-HSA-" in plan and "hsa04010" in plan

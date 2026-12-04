@@ -49,10 +49,11 @@ def _dumps(obj):
     return json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def export_snapshot(work, out_dir, G=None, A=None, with_kegg=True):
+def export_snapshot(work, out_dir, G=None, A=None, with_kegg=False):
     """Write a snapshot zip of `work`. G and A may be passed when the caller already built
     the graph and ran the analysis from the same source files (saves a second analysis).
-    `with_kegg=False` leaves a kegg.json in `work` out (the public release path)."""
+    A kegg.json in `work` is left out unless `with_kegg=True` (only the web platform's
+    private store may hold KEGG data; a public release never does)."""
     work, out_dir = Path(work), Path(out_dir)
     for name in SOURCES:
         if not (work / f"{name}.json").exists():
@@ -170,7 +171,7 @@ def main(argv=None):
     ex.add_argument("--disease-id", required=True)
     ex.add_argument("--out", default="dist")
     args = ap.parse_args(argv)
-    path = export_snapshot(data_dir() / args.disease_id, Path(args.out), with_kegg=False)
+    path = export_snapshot(data_dir() / args.disease_id, Path(args.out))
     print(path)
     print(json.dumps(load_snapshot(path).manifest["counts"]))
 

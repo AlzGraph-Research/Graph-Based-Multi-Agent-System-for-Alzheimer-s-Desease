@@ -107,7 +107,8 @@ def test_collect_tiny_run_done_with_counts(store, fake_steps, calls):
                                               "partners": 9}
     assert agent_done["pathways"]["counts"] == {
         "reactome_pathways": 2, "reactome_memberships": 14, "kegg_pathways": 2,
-        "kegg_memberships": 6, "kegg_disease_maps_excluded": 1, "genes_without_pathways": 0}
+        "kegg_memberships": 6, "kegg_disease_maps_excluded": 1,
+        "kegg_overview_maps_excluded": 1, "genes_without_pathways": 0}
     assert "KEGG" in agent_done["pathways"]["message"]
     assert snap.sources["kegg"] == tiny_kegg()
     assert agent_done["pubmed"]["counts"]["with_comentions"] == 21

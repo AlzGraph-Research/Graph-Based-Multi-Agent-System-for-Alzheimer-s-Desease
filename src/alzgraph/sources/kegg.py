@@ -9,6 +9,11 @@ from alzgraph.io import log, now_utc, read_json, write_json
 ENDPOINTS = {"genes": "/list/hsa", "links": "/link/pathway/hsa", "pathways": "/list/pathway/hsa"}
 NAME_SUFFIX = " - Homo sapiens (human)"
 DISEASE_PREFIX = "hsa05"  # KEGG "Human Diseases" maps: kept out of ranking and evaluation
+# global and overview maps (hsa01100 Metabolic pathways, hsa01200 Carbon metabolism, ...):
+# umbrella maps of up to ~1,500 genes would dominate size-sensitive rankings, and
+# Reactome's per-gene mapping returns low-level pathways only
+OVERVIEW_PREFIXES = ("hsa011", "hsa012")
+RETRY_STATUS = {429, 503}
 # KEGG map number ranges (first two digits) -> top-level category
 CATEGORIES = {"00": "metabolism", "01": "metabolism", "02": "environmental_information",
               "03": "genetic_information", "04": "cellular_and_organismal",
@@ -26,9 +31,11 @@ def kegg_get(path: str) -> str:
             problem = type(e).__name__
         else:
             if r.status_code == 200:
+                if not r.text.strip():
+                    raise RuntimeError(f"KEGG request failed: {url} (empty response)")
                 return r.text
             problem = f"HTTP {r.status_code}"
-            if r.status_code < 500:
+            if r.status_code < 500 and r.status_code not in RETRY_STATUS:
                 break
         time.sleep(2 * (attempt + 1))
     raise RuntimeError(f"KEGG request failed: {url} ({problem})")
@@ -68,6 +75,15 @@ def parse_pathways(text: str) -> dict[str, str]:
     """`list/pathway/hsa` -> pathway id -> name without the species suffix."""
     return {_strip_path(cols[0]): cols[1].strip().removesuffix(NAME_SUFFIX)
             for cols in _rows(text) if len(cols) >= 2}
+
+
+def is_excluded(pathway_id: str) -> bool:
+    """Human Diseases maps and global/overview maps never enter pathways or records."""
+    return pathway_id.startswith((DISEASE_PREFIX, *OVERVIEW_PREFIXES))
+
+
+def is_disease_map(pathway_id: str) -> bool:
+    return pathway_id.startswith(DISEASE_PREFIX)
 
 
 def category(pathway_id: str) -> str:
@@ -114,12 +130,12 @@ def step_kegg(st, work, refresh):
                                  {n["symbol"] for n in st["nodes"] if n.get("symbol")})
 
     links = parse_links(raw["links"])
-    excluded = sorted({p for p in names if p.startswith(DISEASE_PREFIX)}
-                      | {p for _, p in links if p.startswith(DISEASE_PREFIX)})
+    excluded = sorted({p for p in names if is_excluded(p)}
+                      | {p for _, p in links if is_excluded(p)})
     records, pathways, seen = [], {}, set()
     for gid, pid in links:
         symbol = symbol_of.get(gid)
-        if symbol is None or pid.startswith(DISEASE_PREFIX) or (symbol, pid) in seen:
+        if symbol is None or is_excluded(pid) or (symbol, pid) in seen:
             continue
         seen.add((symbol, pid))
         records.append({"symbol": symbol, "pathway_id": pid})
@@ -130,7 +146,7 @@ def step_kegg(st, work, refresh):
            "pathways": list(pathways.values()), "records": records, "excluded": excluded}
     write_json(path, out)
     log(f"      {len(pathways)} KEGG pathways, {len(records)} memberships, "
-        f"{len(excluded)} disease maps excluded")
+        f"{len(excluded)} disease and overview maps excluded")
     return out
 
 

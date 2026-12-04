@@ -25,9 +25,12 @@ LINK = "\n".join([
     "hsa:5663\tpath:hsa05010", "hsa:5663\tpath:hsa04330",
     "hsa:2932\tpath:hsa04010", "hsa:2932\tpath:hsa00010",
     "hsa:9999\tpath:hsa03010",
+    "hsa:351\tpath:hsa01100", "hsa:2932\tpath:hsa01100", "hsa:2932\tpath:hsa01200",
 ]) + "\n"
 LIST_PATHWAY = "\n".join([
     "hsa00010\tGlycolysis / Gluconeogenesis - Homo sapiens (human)",
+    "hsa01100\tMetabolic pathways - Homo sapiens (human)",
+    "hsa01200\tCarbon metabolism - Homo sapiens (human)",
     "hsa03010\tRibosome - Homo sapiens (human)",
     "hsa04010\tMAPK signaling pathway - Homo sapiens (human)",
     "path:hsa04330\tNotch signaling pathway - Homo sapiens (human)",
@@ -77,7 +80,7 @@ def test_kegg_parses_symbols_and_names(tmp_path, fake_kegg):
 
 def test_kegg_excludes_human_disease_maps(tmp_path, fake_kegg):
     out = step_kegg(ST, tmp_path, False)
-    assert out["excluded"] == ["hsa05010", "hsa05012"]
+    assert out["excluded"] == ["hsa01100", "hsa01200", "hsa05010", "hsa05012"]
     assert "hsa05010" not in {p["pathway_id"] for p in out["pathways"]}
     assert "hsa05010" not in {r["pathway_id"] for r in out["records"]}
 
@@ -132,3 +135,46 @@ def test_kegg_pathways_flow_through_enrichment(tiny_work):
     assert pathway_members(G, A.universe)["hsa04010"] == {*SEEDS[10:12], "P3", "P4"}
     assert "hsa04010" in A.enr and "hsa04010" in A.ps[A.best_pw]
     assert "hsa04020" not in A.members  # fewer than MIN_PATHWAY_GENES network genes
+
+
+def test_kegg_excludes_global_and_overview_maps(tmp_path, fake_kegg):
+    out = step_kegg(ST, tmp_path, False)
+    kept = {p["pathway_id"] for p in out["pathways"]} | {r["pathway_id"] for r in out["records"]}
+    assert not kept & {"hsa01100", "hsa01200"}
+    assert {"hsa01100", "hsa01200"} <= set(out["excluded"])
+    assert "hsa00010" in kept  # an ordinary metabolism map stays
+
+
+@pytest.mark.parametrize("status", [429, 503])
+def test_kegg_retries_rate_limits_and_unavailable(tmp_path, fake_kegg, monkeypatch, status):
+    answers = {}
+    real = requests.get
+
+    def flaky(url, *a, **k):
+        if url not in answers:
+            answers[url] = True
+            return _Resp("", status)
+        return real(url, *a, **k)
+    monkeypatch.setattr(requests, "get", flaky)
+    assert step_kegg(ST, tmp_path, False)["records"]
+
+
+def test_kegg_other_4xx_fails_without_retry(tmp_path, monkeypatch):
+    calls = []
+
+    def nope(url, *a, **k):
+        calls.append(url)
+        return _Resp("", 404)
+    monkeypatch.setattr(requests, "get", nope)
+    monkeypatch.setattr(kegg.time, "sleep", lambda s: None)
+    with pytest.raises(RuntimeError, match="404"):
+        step_kegg(ST, tmp_path, False)
+    assert len(calls) == 1
+
+
+def test_kegg_empty_response_is_an_error_and_not_cached(tmp_path, fake_kegg, monkeypatch):
+    monkeypatch.setitem(RESPONSES, "/link/pathway/hsa", "  \n")
+    with pytest.raises(RuntimeError, match="empty"):
+        step_kegg(ST, tmp_path, False)
+    assert not (tmp_path / "kegg_cache.json").exists()
+    assert not (tmp_path / "kegg.json").exists()

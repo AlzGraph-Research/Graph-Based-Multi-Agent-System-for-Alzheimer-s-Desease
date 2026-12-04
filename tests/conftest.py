@@ -70,13 +70,13 @@ def tiny_work(tmp_path):
 
 def tiny_kegg() -> dict:
     """A KEGG step output for tiny_work: one pathway with 4 network genes, one too small to
-    rank, and one excluded Human Diseases map."""
+    rank, one excluded global map and one excluded Human Diseases map."""
     pw = {"hsa04010": SEEDS[10:12] + ["P3", "P4"], "hsa04020": ["P5", "P6"]}
     return {**_head("kegg"),
             "pathways": [{"pathway_id": k, "name": f"KEGG {k}", "category": "cellular_and_organismal",
                           "n_genes": len(v)} for k, v in pw.items()],
             "records": [{"symbol": g, "pathway_id": k} for k, v in pw.items() for g in v],
-            "excluded": ["hsa05010"]}
+            "excluded": ["hsa01100", "hsa05010"]}
 
 
 @pytest.fixture

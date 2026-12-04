@@ -79,7 +79,7 @@ def test_pathways_page_shows_source_per_pathway(tiny_work, tmp_path):
     rc = read_json(tiny_work / "reactome.json")
     rc["genes_without_pathways"] = ["P3", "P7"]  # P3 is in a KEGG pathway
     write_json(tiny_work / "reactome.json", rc)
-    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out"))
+    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out", with_kegg=True))
     page = agent_page(KnowledgeBase.from_snapshot(snap), snap.sources, "pathways")
     sources = {r["pathway_id"]: r["source"] for r in page["table"]}
     assert sources == {"R-HSA-1": "reactome", "R-HSA-2": "reactome", "hsa04010": "kegg"}

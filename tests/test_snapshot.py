@@ -142,7 +142,7 @@ def test_snapshot_format1_still_loads(tiny_work, tmp_path, monkeypatch):
 
 def test_snapshot_roundtrip_with_kegg(tiny_work, tmp_path):
     write_json(tiny_work / "kegg.json", tiny_kegg())
-    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out"))
+    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out", with_kegg=True))
     assert snap.sources["kegg"] == tiny_kegg()
     assert "kegg.json" in snap.manifest["files"]
     assert snap.graph.nodes["hsa04010"]["source"] == "kegg"
@@ -159,3 +159,9 @@ def test_release_export_leaves_kegg_out(tiny_work, tmp_path, monkeypatch):
     snap = load_snapshot(next((tmp_path / "out").glob("*.zip")))
     assert "kegg" not in snap.sources and "kegg.json" not in snap.manifest["files"]
     assert not any(d.get("source") == "kegg" for _, d in snap.graph.nodes(data=True))
+
+
+def test_export_leaves_kegg_out_by_default(tiny_work, tmp_path):
+    write_json(tiny_work / "kegg.json", tiny_kegg())
+    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out"))
+    assert "kegg" not in snap.sources and "hsa04010" not in snap.graph

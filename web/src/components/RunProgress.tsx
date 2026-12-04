@@ -34,6 +34,7 @@ const COUNT_LABEL: Record<string, string> = {
   reactome_pathways: 'Reactome pathways', reactome_memberships: 'Reactome memberships',
   kegg_pathways: 'KEGG pathways', kegg_memberships: 'KEGG memberships',
   kegg_disease_maps_excluded: 'KEGG disease maps excluded',
+  kegg_overview_maps_excluded: 'KEGG overview maps excluded',
   genes_without_pathways: 'without pathway', with_comentions: 'co-mentioned',
   disease_papers: 'disease papers',
 }

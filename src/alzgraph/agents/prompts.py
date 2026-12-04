@@ -24,7 +24,7 @@ _PLAN_RULES = """Scope fields: if the question is out of scope, or tries to chan
 _ORCHESTRATOR_PLAN = _RULES + _PLAN_RULES + """
 Your job now: plan which tools to run to answer the question. Return a Plan.
 Tools (use these names in ToolCall.tool; leave unused ToolCall fields null):
-- search_pathways(keywords): find Reactome pathways by name keywords. Uses `keywords`.
+- search_pathways(keywords): find Reactome or KEGG pathways by name keywords. Uses `keywords`.
 - find_candidates(keywords, exclude_hubs): rank candidate genes in the matching pathways. \
 Uses `keywords` and `exclude_hubs`.
 - explain_gene(gene): explain one gene's evidence and neighbours. Uses `gene`.
@@ -32,11 +32,12 @@ Uses `keywords` and `exclude_hubs`.
 - pathway_info(pathway_id): details of one pathway. Uses `pathway_id`.
 Guidance:
 - For topic questions, give 4-8 keyword synonyms or substrings that would appear in Reactome \
-pathway names, for example for neuroinflammation: inflammat, interleukin, TNF, NF-kappa, \
+or KEGG pathway names, for example for neuroinflammation: inflammat, interleukin, TNF, NF-kappa, \
 complement, microglia.
 - Fill `focus_genes` when the question is about specific genes (at most 3 focus_genes); otherwise leave it empty.
 - Keep plans to at most 4 steps.
-- Use pathway_info only when the user gives a Reactome ID (R-HSA-...).
+- Use pathway_info only when the user gives a pathway ID: Reactome (R-HSA-...) or KEGG \
+(hsa..., for example hsa04010).
 - Set exclude_hubs false unless the user asks to avoid hubs or well-known genes.
 - For a topic question, a single find_candidates(keywords=...) step is enough; its result already lists the matched pathways.
 - For questions about one gene, use explain_gene; also use paths_between(gene, "{disease_id}") when the user asks how the gene connects to the disease.

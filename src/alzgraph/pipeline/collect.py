@@ -16,7 +16,7 @@ from alzgraph.pipeline.gates import sufficiency
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.ranking.analyze import analyze
 from alzgraph.snapshot import export_snapshot
-from alzgraph.sources.kegg import step_kegg, without_any_pathway
+from alzgraph.sources.kegg import is_disease_map, step_kegg, without_any_pathway
 from alzgraph.sources.opentargets import step_opentargets
 from alzgraph.sources.pubmed import fetch_evidence, step_pubmed
 from alzgraph.sources.reactome import step_reactome
@@ -100,10 +100,13 @@ def _agent_counts(agent: str, data: dict, settings: CollectSettings) -> tuple[di
         message = (f"{c['reactome_pathways']} Reactome pathways, "
                    f"{c['reactome_memberships']} gene memberships")
         if kegg is not None:
+            disease = sum(map(is_disease_map, kegg["excluded"]))
             c.update(kegg_pathways=len(kegg["pathways"]), kegg_memberships=len(kegg["records"]),
-                     kegg_disease_maps_excluded=len(kegg["excluded"]))
+                     kegg_disease_maps_excluded=disease,
+                     kegg_overview_maps_excluded=len(kegg["excluded"]) - disease)
             message += (f"; {c['kegg_pathways']} KEGG pathways, {c['kegg_memberships']} gene "
-                        f"memberships ({c['kegg_disease_maps_excluded']} disease maps excluded)")
+                        f"memberships ({c['kegg_disease_maps_excluded']} disease and "
+                        f"{c['kegg_overview_maps_excluded']} overview maps excluded)")
         c["genes_without_pathways"] = len(without_any_pathway(rc, kegg))
         return c, message
     c = {"genes": len(data["records"]),
@@ -230,7 +233,8 @@ def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -
         for name in files:
             shutil.copyfile(work / name, src / name)
         write_json(src / "pubmed_evidence.json", evidence)
-        zpath = export_snapshot(src, Path(tmp) / "out", G=G, A=A)
+        zpath = export_snapshot(src, Path(tmp) / "out", G=G, A=A,
+                                with_kegg=settings.include_kegg)
         os.replace(zpath, store.snapshot_path(did, meta.version))
     with zipfile.ZipFile(store.snapshot_path(did, meta.version)) as z:
         meta.counts = json.loads(z.read("manifest.json"))["counts"]
