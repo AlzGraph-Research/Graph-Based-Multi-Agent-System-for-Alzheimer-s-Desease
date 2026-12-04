@@ -43,13 +43,21 @@ class ReportDoc(BaseModel):
     sections: list[Section]
 
 
+def _change(value) -> str:
+    """A changed setting: the new value, or "old→new" for a fetch-more's [old, new] pair."""
+    if isinstance(value, list) and len(value) == 2:
+        return f"{value[0]}→{value[1]}"
+    return str(value)
+
+
 def version_rows(versions: list[VersionMeta]) -> list[dict]:
     """One row per version for the Versions table."""
     rows = []
     for v in versions:
         c = v.counts or {}
         rows.append({"version": v.version, "trigger": v.trigger,
-                     "changed": ", ".join(f"{k}={val}" for k, val in sorted(v.changed.items())),
+                     "changed": ", ".join(f"{k}={_change(val)}"
+                                          for k, val in sorted(v.changed.items())),
                      "nodes": c.get("nodes"), "edges": c.get("edges"), "seeds": c.get("seeds"),
                      "best_auroc": v.best_auroc})
     return rows

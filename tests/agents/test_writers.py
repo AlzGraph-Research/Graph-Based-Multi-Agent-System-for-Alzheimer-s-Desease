@@ -104,6 +104,18 @@ def test_search_literature_sanitises_query(monkeypatch):
     assert search_literature('"()"', None, "x") == [] and len(terms) == 1
 
 
+def test_search_literature_strict_raises_network_errors(monkeypatch):
+    from alzgraph.agents import evidence
+
+    def down(term, retmax=0, sort=None):
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr(evidence, "esearch", down)
+    assert search_literature("SRC", None, "Alzheimer disease") == []
+    with pytest.raises(ConnectionError):
+        search_literature("SRC", None, "Alzheimer disease", strict=True)
+
+
 def test_packet_for_gene_outside_ppi(tiny_kb):
     assert "Q0" in tiny_kb.G and "Q0" not in tiny_kb.A.H
     p = packet_for(tiny_kb, "Q0")

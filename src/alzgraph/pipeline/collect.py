@@ -15,7 +15,7 @@ from alzgraph.io import now_utc, read_json, write_json
 from alzgraph.pipeline.gates import sufficiency
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.ranking.analyze import analyze
-from alzgraph.snapshot import export_snapshot
+from alzgraph.snapshot import Snapshot, export_snapshot, load_snapshot
 from alzgraph.sources.kegg import is_disease_map, step_kegg, without_any_pathway
 from alzgraph.sources.opentargets import step_opentargets
 from alzgraph.sources.pubmed import fetch_evidence, step_pubmed
@@ -31,16 +31,51 @@ SOURCE_FILES = {"opentargets": "opentargets.json", "string": "string.json",
 KEGG_FILE = "kegg.json"
 RESTARTABLE = ("queued", "failed")
 
+# The settings a user may ask each agent to change in a fetch-more. "refresh" is not a
+# setting: it makes the pathways agent fetch Reactome and KEGG again, ignoring its caches.
+REFRESH = "refresh"
+FETCH_MORE: dict[str, set[str]] = {
+    "opentargets": {"seed_min_score", "max_seeds"},
+    "string": {"partners_per_seed", "string_min_score"},
+    "pathways": {"include_kegg", REFRESH},
+    "pubmed": {"papers_per_gene"},
+}
+# the first step a changed field affects; every later step reruns too
+_RERUN_FROM = {
+    "seed_min_score": "string", "max_seeds": "string",  # seeds are picked by the STRING step
+    "partners_per_seed": "string", "string_min_score": "string",
+    "include_kegg": "pathways", REFRESH: "pathways",
+    "papers_per_gene": "evidence",
+}
+
+
+def rerun_plan(changed: set[str]) -> list[str]:
+    """The steps to rerun, in pipeline order, when the fields in `changed` changed.
+
+    A change reruns its first affected step and every step after it; earlier agents reuse
+    the parent version's source files. A field this table does not know reruns everything.
+    """
+    if not changed:
+        return []
+    start = min(STEPS.index(_RERUN_FROM.get(f, STEPS[0])) for f in changed)
+    return list(STEPS[start:])
+
 
 def plan_steps(meta: VersionMeta, parent_meta: VersionMeta | None) -> set[str]:
     """Steps (agents and stages) that must rerun for `meta`.
 
-    An agent not in the plan reuses its source file from the parent version's `raw/`.
-    For now every step reruns. Task 18 fills this in from `meta.changed` (a change to the
-    seeds or STRING reruns from `string` on, `include_kegg` from `pathways`,
-    `papers_per_gene` only `evidence` and `snapshot`).
+    Without a parent, or with nothing recorded as changed, everything reruns. Otherwise
+    `rerun_plan` of the changed fields: an agent not in the plan reuses its source files
+    from the parent version, a stage not in the plan the parent snapshot's result.
     """
-    return set(STEPS)
+    if parent_meta is None or not meta.changed:
+        return set(STEPS)
+    return set(rerun_plan(set(meta.changed)))
+
+
+def _refresh(meta: VersionMeta) -> bool:
+    change = meta.changed.get(REFRESH)
+    return isinstance(change, list) and bool(change) and change[-1] is True
 
 
 def _agent_files(agent: str, settings: CollectSettings) -> list[str]:
@@ -116,8 +151,10 @@ def _agent_counts(agent: str, data: dict, settings: CollectSettings) -> tuple[di
                f"mentioned together with the disease")
 
 
-def _run_agent(agent: str, work, settings: CollectSettings, data: dict):
-    # rerun: rebuild the output; per-gene and per-response caches stay
+def _run_agent(agent: str, work, settings: CollectSettings, data: dict,
+               refresh: bool = False):
+    # rerun: rebuild the output; per-gene and per-response caches stay unless the pathways
+    # agent is asked to refresh, which fetches Reactome and KEGG again
     (work / SOURCE_FILES[agent]).unlink(missing_ok=True)
     if agent == "opentargets":
         return step_opentargets(data["disease_id"], work, False)
@@ -125,18 +162,47 @@ def _run_agent(agent: str, work, settings: CollectSettings, data: dict):
         return step_string(data["opentargets"], work, False, settings=settings)
     if agent == "pathways":
         (work / KEGG_FILE).unlink(missing_ok=True)
-        rc = step_reactome(data["string"], work, False)
-        kegg = step_kegg(data["string"], work, False) if settings.include_kegg else None
+        rc = step_reactome(data["string"], work, refresh)
+        kegg = step_kegg(data["string"], work, refresh) if settings.include_kegg else None
         return {"reactome": rc, "kegg": kegg}
     return step_pubmed(data["opentargets"], data["string"], work, False)
 
 
-def _reuse_agent(agent: str, work, settings: CollectSettings, parent_raw: Path):
-    """Copy an agent's source files from the parent version's raw/ into the work dir."""
+class _Parent:
+    """The parent version's outputs: source files from its raw/, or, when raw/ is missing
+    (it is not on the remote, so it is gone after a restart), from its snapshot."""
+
+    def __init__(self, store: RunStore, meta: VersionMeta):
+        self.version = meta.version
+        self.raw = store.version_dir(meta.disease_id, meta.version) / "raw"
+        self._zip = store.snapshot_path(meta.disease_id, meta.version)
+        self._snap: Snapshot | None = None
+
+    @property
+    def snapshot(self) -> Snapshot:
+        if self._snap is None:
+            self._snap = load_snapshot(self._zip)
+        return self._snap
+
+    def has(self, name: str) -> bool:
+        return (self.raw / name).exists() or Path(name).stem in self.snapshot.sources
+
+    def copy(self, name: str, dest: Path) -> None:
+        if (self.raw / name).exists():
+            shutil.copyfile(self.raw / name, dest)
+            return
+        stem = Path(name).stem
+        if stem not in self.snapshot.sources:
+            raise ValueError(f"v{self.version} has no {name} to reuse")
+        write_json(dest, self.snapshot.sources[stem])
+
+
+def _reuse_agent(agent: str, work, settings: CollectSettings, parent: _Parent):
+    """Copy an agent's source files from the parent version into the work dir."""
     if agent == "pathways":
         (work / KEGG_FILE).unlink(missing_ok=True)
     for name in _agent_files(agent, settings):
-        shutil.copyfile(parent_raw / name, work / name)
+        parent.copy(name, work / name)
     if agent == "pathways":
         return {"reactome": read_json(work / SOURCE_FILES[agent]),
                 "kegg": read_json(work / KEGG_FILE) if settings.include_kegg else None}
@@ -156,47 +222,59 @@ def _discard_outputs(store: RunStore, meta: VersionMeta) -> None:
     shutil.rmtree(vdir / "raw", ignore_errors=True)
 
 
-def _collect(run: _Run, settings: CollectSettings, parent: VersionMeta | None) -> None:
+def _collect(run: _Run, settings: CollectSettings, parent_meta: VersionMeta | None) -> None:
+    """Run the planned steps. The evidence and snapshot stages always run: they make the
+    version's own snapshot."""
     store, meta = run.store, run.meta
     did, work = meta.disease_id, store.work_dir(meta.disease_id)
     work.mkdir(parents=True, exist_ok=True)
     vdir = store.version_dir(did, meta.version)
-    plan = plan_steps(meta, parent)
-    if parent is None and plan != set(STEPS):
+    plan = plan_steps(meta, parent_meta)
+    if parent_meta is None and plan != set(STEPS):
         raise ValueError(f"steps {sorted(set(STEPS) - plan)} were left out of the plan, "
                          f"but v{meta.version} has no parent version to reuse them from")
+    parent = _Parent(store, parent_meta) if parent_meta is not None else None
+    if parent is not None and "pathways" not in plan and settings.include_kegg \
+            and not parent.has(KEGG_FILE):
+        # KEGG is wanted but the parent has none to reuse: fetch it
+        plan |= set(rerun_plan({"include_kegg"}))
+
+    def reused(message: str, step: str) -> str:
+        return message if step in plan else f"{message} (reused from v{parent.version})"
 
     data: dict = {"disease_id": did}
     for agent in AGENTS:
         if agent in plan:
             run.agent_event(agent, "running", "collecting")
-            data[agent] = _run_agent(agent, work, settings, data)
-            how = None
+            data[agent] = _run_agent(agent, work, settings, data, refresh=_refresh(meta))
         else:
-            data[agent] = _reuse_agent(agent, work, settings,
-                                       store.version_dir(did, parent.version) / "raw")
-            how = f"reused from v{parent.version}"
+            data[agent] = _reuse_agent(agent, work, settings, parent)
         counts, message = _agent_counts(agent, data[agent], settings)
-        run.agent_event(agent, "done", f"{message} ({how})" if how else message, counts)
+        run.agent_event(agent, "done", reused(message, agent), counts)
 
     run.stage_event("graph", "running", "merging the sources into one graph")
     rc, kegg = data["pathways"]["reactome"], data["pathways"]["kegg"]
-    G = build_graph(data["opentargets"], data["string"], rc, data["pubmed"], kegg=kegg)
+    if "graph" in plan:
+        G = build_graph(data["opentargets"], data["string"], rc, data["pubmed"], kegg=kegg)
+    else:  # same source files as the parent: same graph
+        G = parent.snapshot.graph
     run.stage_event("graph", "done",
-                    f"{G.number_of_nodes()} nodes, {G.number_of_edges()} edges")
+                    reused(f"{G.number_of_nodes()} nodes, {G.number_of_edges()} edges", "graph"))
 
     run.stage_event("ranking", "running", "ranking candidate genes and pathways")
-    A = analyze(G)
+    # with the parent's evaluation summary, analyze ranks without scoring the methods again
+    summary = None if "evaluation" in plan else parent.snapshot.analysis["summary"]
+    A = analyze(G, summary=summary)
     run.stage_event("ranking", "done",
-                    f"{len(A.seeds)} seeds, {len(A.novel)} new candidate genes; "
-                    f"top: {', '.join(A.top_genes[:5]) or 'none'}")
+                    reused(f"{len(A.seeds)} seeds, {len(A.novel)} new candidate genes; "
+                           f"top: {', '.join(A.top_genes[:5]) or 'none'}", "ranking"))
 
     run.stage_event("evaluation", "running", "scoring the ranking methods")
     meta.best_auroc = best_auroc({"summary": A.summary, "best_gene": A.best_gene})
     auroc = f"AUROC {meta.best_auroc:.3f}" if meta.best_auroc is not None else "AUROC n/a"
     run.stage_event("evaluation", "done",
-                    f"best gene method {A.best_gene} ({auroc}), "
-                    f"best pathway method {A.best_pw}")
+                    reused(f"best gene method {A.best_gene} ({auroc}), "
+                           f"best pathway method {A.best_pw}", "evaluation"))
 
     run.stage_event("evidence", "running",
                     f"fetching papers for the top {len(A.top_genes)} candidates")

@@ -143,6 +143,10 @@ def test_version_rows():
     rows = version_rows([_meta(), _meta(2, "user", {"seed_min_score": 0.5}, auroc=None)])
     assert rows[1] == {"version": 2, "trigger": "user", "changed": "seed_min_score=0.5",
                        "nodes": 30, "edges": 60, "seeds": 12, "best_auroc": None}
+    # a fetch-more records [old, new] pairs
+    fm = version_rows([_meta(3, "fetch_more", {"refresh": [False, True],
+                                                "partners_per_seed": [10, 25]})])
+    assert fm[0]["changed"] == "partners_per_seed=10→25, refresh=False→True"
 
 
 def test_references_use_live_search_papers(tiny_kb):

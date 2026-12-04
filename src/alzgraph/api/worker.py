@@ -42,6 +42,11 @@ class RunLimitReached(Exception):
     """No collection run is left for today."""
 
 
+class NotReady(Exception):
+    """A fetch-more cannot start: the disease has no done version to build on, or another
+    of its versions is queued or running."""
+
+
 def run_in_child(root: str, disease_id: str, version: int) -> None:
     """Worker process entry point: collect one version into the store at `root`."""
     from alzgraph.pipeline.collect import collect_version
@@ -100,14 +105,40 @@ class CollectionQueue:
             active = self.store.active(disease_id)
             if active is not None:
                 return active, False
-            # take the slot before creating the version: a refusal leaves nothing behind
-            if self.limits is not None and not self.limits.runs.take():
-                raise RunLimitReached(RUN_LIMIT_TEXT)
-            meta = self.store.new_version(disease_id, disease_name, settings.to_dict(),
-                                          parent, trigger)
-            self._pending.append((disease_id, meta.version))
-            self._cv.notify_all()
-        return meta, True
+            return self._create(disease_id, disease_name, settings, parent, trigger), True
+
+    def _create(self, disease_id: str, disease_name: str, settings: CollectSettings,
+                parent: int | None, trigger: str, changed: dict | None = None) -> VersionMeta:
+        """Take a run slot, create the queued version and queue it (caller holds the lock)."""
+        # take the slot before creating the version: a refusal leaves nothing behind
+        if self.limits is not None and not self.limits.runs.take():
+            raise RunLimitReached(RUN_LIMIT_TEXT)
+        meta = self.store.new_version(disease_id, disease_name, settings.to_dict(),
+                                      parent, trigger, changed=changed)
+        self._pending.append((disease_id, meta.version))
+        self._cv.notify_all()
+        return meta
+
+    def fetch_more(self, disease_id: str,
+                   plan: Callable[[VersionMeta], tuple[CollectSettings, dict]]) -> VersionMeta:
+        """Queue a fetch-more version built on the disease's default (latest done) version.
+
+        `plan(parent)` returns the new settings and the `changed` diff, or raises ValueError
+        for a request that is not valid on that parent. Raises NotReady when the disease has
+        no done version or another version is active (a fetch-more never retries a version
+        in place: it always makes a new one), RunLimitReached when no run is left today.
+        All checks and the run slot are taken under the queue's one admission lock."""
+        with self._cv:
+            active = self.store.active(disease_id)
+            if active is not None:
+                raise NotReady(f"v{active.version} of this disease is still {active.status}. "
+                               f"Wait for it to finish, then ask again.")
+            parent = self.store.default_version(disease_id)
+            if parent is None:
+                raise NotReady("This disease has no finished version to fetch more for yet.")
+            settings, changed = plan(parent)
+            return self._create(disease_id, parent.disease_name, settings, parent.version,
+                                "fetch_more", changed=changed)
 
     def submit(self, disease_id: str, disease_name: str, settings: CollectSettings,
                parent: int | None, trigger: str) -> VersionMeta:

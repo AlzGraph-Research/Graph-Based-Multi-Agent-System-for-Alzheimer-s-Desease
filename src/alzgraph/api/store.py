@@ -6,7 +6,7 @@ import shutil
 import threading
 import time
 from collections import OrderedDict
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -19,6 +19,9 @@ AGENTS = ("opentargets", "string", "pathways", "pubmed")
 Status = Literal["queued", "running", "done", "failed"]
 INTERRUPTED = "interrupted by a server restart"
 KB_CACHE_SIZE = 4
+# papers a user's targeted PubMed search added to a done version, {gene: [paper, ...]}; kept
+# next to the immutable snapshot and merged into the version's evidence when it is loaded
+EXTRA_EVIDENCE = "evidence_extra.json"
 # A collection worker process writes the store while the API reads it. On Windows a file
 # that another process has open cannot be replaced for a moment, so retry briefly.
 FILE_RETRIES, FILE_RETRY_S = 20, 0.05
@@ -92,6 +95,21 @@ def _changed(settings: dict, parent: dict | None) -> dict:
     return {k: v for k, v in settings.items() if parent.get(k) != v}
 
 
+def _with_extra_evidence(evidence: dict, extra: dict) -> dict:
+    """`evidence` with each gene's extra papers appended after its own, deduplicated by
+    pmid. A gene the snapshot has no evidence for gets an entry of its extras."""
+    out = dict(evidence)
+    for gene, papers in extra.items():
+        ev = out.get(gene) or {}
+        have = list(ev.get("papers") or [])
+        seen = {str(p.get("pmid")) for p in have}
+        new = [p for p in papers if str(p.get("pmid")) not in seen]
+        merged = have + new
+        out[gene] = {**ev, "total_papers": max(int(ev.get("total_papers") or 0), len(merged)),
+                     "papers": merged}
+    return out
+
+
 class RunStore:
     def __init__(self, root: Path, remote: "Remote | None" = None, sweep: bool = True):
         """Open the store. `sweep` marks unfinished versions and discoveries as interrupted;
@@ -103,6 +121,7 @@ class RunStore:
         self._guard = threading.Lock()
         self._kb: OrderedDict = OrderedDict()
         self._sources: dict = {}
+        self._kb_gen: dict = {}  # bumped when a version's extra evidence changes
         self._kb_lock = threading.Lock()
         self.root.mkdir(parents=True, exist_ok=True)
         if remote is not None:
@@ -198,7 +217,10 @@ class RunStore:
         return out
 
     def new_version(self, disease_id: str, disease_name: str, settings: dict,
-                    parent: int | None, trigger: str) -> VersionMeta:
+                    parent: int | None, trigger: str,
+                    changed: dict | None = None) -> VersionMeta:
+        """Create a queued version. `changed` defaults to the settings that differ from the
+        parent's; a fetch-more passes its own diff ({field: [old, new]})."""
         with self._lock(self.root / "runs" / disease_id):
             existing = self.versions(disease_id)
             n = existing[-1].version + 1 if existing else 1
@@ -206,7 +228,8 @@ class RunStore:
             meta = VersionMeta(
                 disease_id=disease_id, disease_name=disease_name, version=n, status="queued",
                 agents={a: "queued" for a in AGENTS}, settings=dict(settings), parent=parent,
-                changed=_changed(settings, parent_meta.settings if parent_meta else None),
+                changed=(dict(changed) if changed is not None else
+                         _changed(settings, parent_meta.settings if parent_meta else None)),
                 trigger=trigger, created_at=now_utc())
             self.save(meta)
         return meta
@@ -231,7 +254,7 @@ class RunStore:
         meta = self.get(disease_id, version)
         names = ["meta.json", "events.jsonl"]
         if meta is not None and meta.status == "done":
-            names += ["snapshot.zip", "findings.json"]
+            names += ["snapshot.zip", "findings.json", EXTRA_EVIDENCE]
         paths = [vdir / n for n in names if (vdir / n).exists()]
         if paths:
             self._push(*paths)
@@ -269,19 +292,26 @@ class RunStore:
     # -- knowledge base / findings ------------------------------------------------
     def kb(self, disease_id: str, version: int) -> KnowledgeBase:
         key = (disease_id, version)
-        with self._kb_lock:
-            if key in self._kb:
+        while True:
+            with self._kb_lock:
+                if key in self._kb:
+                    self._kb.move_to_end(key)
+                    return self._kb[key]
+                gen = self._kb_gen.get(key, 0)
+            snap = load_snapshot(self.snapshot_path(disease_id, version))
+            kb = KnowledgeBase.from_snapshot(snap)
+            extra = self.extra_evidence(disease_id, version)
+            if extra:
+                kb = replace(kb, evidence=_with_extra_evidence(kb.evidence, extra))
+            with self._kb_lock:
+                if self._kb_gen.get(key, 0) != gen:
+                    continue  # extra evidence was added while loading: load again
+                kb = self._kb.setdefault(key, kb)
+                self._sources.setdefault(key, snap.sources)
                 self._kb.move_to_end(key)
-                return self._kb[key]
-        snap = load_snapshot(self.snapshot_path(disease_id, version))
-        kb = KnowledgeBase.from_snapshot(snap)
-        with self._kb_lock:
-            kb = self._kb.setdefault(key, kb)
-            self._sources.setdefault(key, snap.sources)
-            self._kb.move_to_end(key)
-            while len(self._kb) > KB_CACHE_SIZE:
-                self._sources.pop(self._kb.popitem(last=False)[0], None)
-        return kb
+                while len(self._kb) > KB_CACHE_SIZE:
+                    self._sources.pop(self._kb.popitem(last=False)[0], None)
+                return kb
 
     def sources(self, disease_id: str, version: int) -> dict:
         """Raw source JSON of a version's snapshot, cached alongside its KnowledgeBase."""
@@ -291,6 +321,43 @@ class RunStore:
             if key in self._sources:
                 return self._sources[key]
         return load_snapshot(self.snapshot_path(disease_id, version)).sources
+
+    def _extra_path(self, disease_id: str, version: int) -> Path:
+        return self.version_dir(disease_id, version) / EXTRA_EVIDENCE
+
+    def extra_evidence(self, disease_id: str, version: int) -> dict:
+        """Papers added to a done version by targeted searches, {gene: [paper, ...]}."""
+        data = self._read_json(self._extra_path(disease_id, version))
+        return data if isinstance(data, dict) else {}
+
+    def add_evidence(self, disease_id: str, version: int, gene: str, papers: list[dict]) -> int:
+        """Append papers for `gene` to a version's extra evidence and return how many were
+        new (not already in the version's evidence or extras, by pmid). The snapshot and
+        meta are never touched; the cached KnowledgeBase is dropped so the next load merges
+        the additions."""
+        path = self._extra_path(disease_id, version)
+        with self._lock(path):
+            extra = self.extra_evidence(disease_id, version)
+            known = self.kb(disease_id, version).evidence.get(gene) or {}
+            seen = {str(p.get("pmid")) for p in [*(known.get("papers") or []),
+                                                  *extra.get(gene, [])]}
+            new = []
+            for p in papers:
+                pmid = str(p.get("pmid") or "")
+                if pmid and pmid not in seen:
+                    seen.add(pmid)
+                    new.append({**p, "pmid": pmid})
+            if not new:
+                return 0
+            extra[gene] = [*extra.get(gene, []), *new]
+            self._write_json(path, extra)
+            key = (disease_id, version)
+            with self._kb_lock:
+                self._kb_gen[key] = self._kb_gen.get(key, 0) + 1
+                self._kb.pop(key, None)
+                self._sources.pop(key, None)
+        self._push(path)
+        return len(new)
 
     def findings(self, disease_id: str, version: int) -> Findings | None:
         path = self.version_dir(disease_id, version) / "findings.json"

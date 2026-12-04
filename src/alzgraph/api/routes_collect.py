@@ -1,4 +1,5 @@
-"""Collection endpoints: disease search, start a run, its live events, the queue."""
+"""Collection endpoints: disease search, start a run, fetch more, live events, the queue."""
+import dataclasses
 import logging
 from functools import lru_cache
 
@@ -8,13 +9,16 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
+from alzgraph.agents.evidence import search_literature
+from alzgraph.pipeline.collect import FETCH_MORE, REFRESH
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.sources import opentargets
 
 from . import serialize
-from .routes_runs import _version, valid_disease_id
+from .routes_ask import _session_id
+from .routes_runs import _disease, _version, valid_disease_id
 from .sse import event_stream
-from .worker import RunLimitReached
+from .worker import NotReady, RunLimitReached
 
 log = logging.getLogger(__name__)
 
@@ -22,6 +26,9 @@ FINAL = ("done", "failed")
 SEARCH_CACHE_SIZE = 256
 MAX_QUERY = 200
 SEARCH_DOWN = "Open Targets could not be reached. Try the search again in a moment."
+PUBMED_DOWN = "PubMed could not be reached. Try the search again in a moment."
+# a targeted search asks PubMed for the gene's papers it already has plus this many more
+TARGETED_MORE, TARGETED_MAX = 5, 40
 
 
 class RunBody(BaseModel):
@@ -40,6 +47,55 @@ class RunBody(BaseModel):
             raise ValueError("disease_id must be 1-64 letters, digits, '_' or '-', "
                              "starting with a letter or digit")
         return v
+
+
+class FetchMoreBody(BaseModel):
+    agent: str
+    params: dict = Field(default_factory=dict)
+    gene: str | None = None  # pubmed only: search more papers for this gene
+
+
+def _refusal(status: str, message: str) -> dict:
+    """The shape /api/ask refuses with."""
+    return {"status": status, "message": message, "result": None}
+
+
+def _admit_question(limits, session: dict) -> dict | None:
+    """Take a question slot (session, then daily) or return the refusal."""
+    if limits.gate.session_remaining(session) <= 0:
+        return _refusal("session",
+                        f"You have used this session's {limits.gate.session_limit} questions.")
+    if not limits.questions.take():
+        return _refusal("daily", "Today's question limit for the public demo is reached. "
+                                 "Try again after 00:00 UTC.")
+    session["questions_used"] = int(session.get("questions_used", 0)) + 1
+    return None
+
+
+def _settings_plan(agent: str, params: dict):
+    """The fetch-more plan for `params`: parent version -> (new settings, changed diff)."""
+    extra = sorted(set(params) - FETCH_MORE[agent])
+    if extra:
+        raise HTTPException(400, f"The {agent} agent cannot change {', '.join(extra)}; it "
+                                 f"can change {', '.join(sorted(FETCH_MORE[agent]))}.")
+    refresh = params.get(REFRESH, False)
+    if not isinstance(refresh, bool):
+        raise HTTPException(400, f"{REFRESH} must be true or false, got {refresh!r}")
+    fields = {k: v for k, v in params.items() if k != REFRESH}
+
+    def plan(parent):
+        before = CollectSettings.from_dict(parent.settings)
+        after = dataclasses.replace(before, **fields)
+        after.validate()
+        changed = before.diff(after)
+        if refresh:
+            changed[REFRESH] = [False, True]
+        if not changed:
+            raise ValueError(f"v{parent.version} already uses these settings. "
+                             f"Change at least one value.")
+        return after, changed
+
+    return plan
 
 
 @lru_cache(maxsize=SEARCH_CACHE_SIZE)
@@ -83,6 +139,53 @@ def build_router() -> APIRouter:
         except RunLimitReached as e:
             raise HTTPException(429, str(e))
         return JSONResponse(serialize.clean(meta.to_dict()), status_code=202 if created else 200)
+
+    @r.post("/runs/{did}/fetch-more")
+    def fetch_more(request: Request, did: str, body: FetchMoreBody,
+                   x_session_id: str | None = Header(None)):
+        """Ask one agent to collect more: a new version built on the default version that
+        reruns only the steps the change affects (202). With `gene` (pubmed only), a
+        targeted PubMed search adds papers to the default version's evidence instead."""
+        state = request.app.state
+        _disease(state.store, did)
+        if body.agent not in FETCH_MORE:
+            raise HTTPException(400, f"Unknown agent {body.agent!r}; choose one of "
+                                     f"{', '.join(FETCH_MORE)}.")
+        if body.gene is not None:
+            if body.agent != "pubmed" or body.params:
+                raise HTTPException(400, "A gene search is for the pubmed agent and takes "
+                                         "no params.")
+            return _targeted_search(state, did, body.gene, x_session_id)
+        try:
+            meta = state.collect.fetch_more(did, _settings_plan(body.agent, body.params))
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+        except NotReady as e:
+            raise HTTPException(409, str(e))
+        except RunLimitReached as e:
+            raise HTTPException(429, str(e))
+        return JSONResponse(serialize.clean(meta.to_dict()), status_code=202)
+
+    def _targeted_search(state, did: str, gene: str, x_session_id: str | None):
+        sid = _session_id(x_session_id)
+        store = state.store
+        meta = store.default_version(did)
+        if meta is None:
+            raise HTTPException(409, "This disease has no finished version to add papers to.")
+        kb = store.kb(did, meta.version)
+        if gene not in kb.G or kb.G.nodes[gene].get("node_type") != "gene":
+            raise HTTPException(400, f"{gene[:64]!r} is not a gene in v{meta.version}.")
+        refusal = _admit_question(state.limits, state.sessions.get(sid))
+        if refusal is not None:
+            return refusal
+        have = len((kb.evidence.get(gene) or {}).get("papers") or [])
+        try:
+            papers = search_literature(gene, None, kb.disease_name,
+                                       k=min(have + TARGETED_MORE, TARGETED_MAX), strict=True)
+        except Exception as e:  # noqa: BLE001 - any PubMed failure is an outage to the user
+            log.warning("targeted PubMed search failed: %s: %s", type(e).__name__, e)
+            raise HTTPException(502, PUBMED_DOWN)
+        return {"added": store.add_evidence(did, meta.version, gene, papers)}
 
     @r.get("/runs/{did}/v/{n}/events")
     def events(request: Request, did: str, n: int, last_event_id: str | None = Header(None)):
