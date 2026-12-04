@@ -76,6 +76,8 @@ function StringNet({ page }: { page: AgentPage<'string'> }) {
   const graph = page.graph
   const seeds = graph?.nodes.filter((n) => n.data.kind === 'seed').length ?? 0
   const partners = (graph?.nodes.length ?? 0) - seeds
+  // Legend only for the kinds drawn (partners can be novel candidates or other genes).
+  const kinds = (['seed', 'novel', 'gene'] as const).filter((k) => graph?.nodes.some((n) => n.data.kind === k))
   const columns: Column<StringRow>[] = [
     rank(), gene(),
     { key: 'degree', label: 'Interactions', num: true, render: (r) => fmt(r.degree) },
@@ -85,12 +87,11 @@ function StringNet({ page }: { page: AgentPage<'string'> }) {
     <>
       {graph && (
         <Figure number={1} caption={<>
-          The most connected seed genes in the STRING network
-          {partners > 0 ? ` and their partners: ${seeds} seeds and ${partners} partners`
-                        : `: ${seeds} seed genes`}, with the {graph.edges.length} interactions that touch a
-          seed. Drag to pan or move nodes.
+          The {seeds} most connected seed genes
+          {partners > 0 && ` and ${partners} of their interaction partners`} in the STRING network,
+          with the {fmt(graph.edges.length)} interactions among them. Drag to pan or move nodes.
         </>}>
-          <div className="mb-2"><GraphLegend kinds={partners > 0 ? ['seed', 'gene'] : ['seed']} /></div>
+          <div className="mb-2"><GraphLegend kinds={kinds} /></div>
           <CytoGraph elements={graph} height={440} zoom={false}
                      label="STRING protein–protein interaction network around the seed genes" />
         </Figure>

@@ -9,6 +9,7 @@ from alzgraph.snapshot import _jsonable
 
 PAGE_ROWS = 50
 STRING_GRAPH_NODES = 80
+STRING_GRAPH_SEEDS = 30
 HIST_BINS = 20
 
 
@@ -64,17 +65,21 @@ def _opentargets(kb, sources, settings):
 
 
 def _string_graph(kb) -> nx.Graph:
+    """The STRING page figure: the most connected seeds plus their direct partners.
+
+    Up to STRING_GRAPH_SEEDS seeds by PPI degree, then their highest-degree non-seed
+    neighbours up to STRING_GRAPH_NODES nodes in all, with the induced interactions."""
     H, seeds = kb.A.H, kb.A.seeds
-    keep = sorted((s for s in seeds if s in H), key=lambda g: (-H.degree(g), g))
-    partners = sorted({p for s in keep for p in H[s]} - seeds,
-                      key=lambda g: (-H.degree(g), g))
-    keep = (keep + partners)[:STRING_GRAPH_NODES]
+    by_degree = lambda g: (-H.degree(g), g)  # noqa: E731
+    top = sorted((s for s in seeds if s in H), key=by_degree)[:STRING_GRAPH_SEEDS]
+    partners = sorted({p for s in top for p in H[s]} - seeds, key=by_degree)
+    keep = top + partners[:STRING_GRAPH_NODES - len(top)]
+    novel = set(kb.A.novel)
     S = nx.Graph()
     for n in keep:
-        S.add_node(n, node_type="gene", label=n, is_seed=n in seeds, novel=False)
+        S.add_node(n, node_type="gene", label=n, is_seed=n in seeds, novel=n in novel)
     for u, v, d in H.subgraph(keep).edges(data=True):
-        if u in seeds or v in seeds:
-            S.add_edge(u, v, edge_type="ppi", weight=d.get("weight"))
+        S.add_edge(u, v, edge_type="ppi", weight=d.get("weight"))
     return S
 
 
