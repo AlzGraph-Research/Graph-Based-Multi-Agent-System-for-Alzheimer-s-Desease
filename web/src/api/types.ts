@@ -108,11 +108,48 @@ export interface Paper {
   abstract?: string | null
 }
 
+/** serialize._opentargets table row (top 50 by score). */
+export interface OpenTargetsRow {
+  gene: string
+  name: string | null
+  score: number
+  datasource_scores: Record<string, number | null>
+}
+
+/** serialize._string table row (top 50 by degree in the PPI graph). */
+export interface StringRow {
+  gene: string
+  degree: number
+  is_seed: boolean
+}
+
+/** serialize._pathways table row (top 50 by member count). */
+export interface PathwayListRow {
+  pathway_id: string
+  name: string
+  size: number
+  source: string // "reactome" | "kegg"
+}
+
+/** serialize._pubmed table row (every gene, by co-mentions). */
+export interface PubmedRow {
+  gene: string
+  n_cooccurrence: number | null
+  n_gene_total: number | null
+}
+
+export interface AgentRows {
+  opentargets: OpenTargetsRow
+  string: StringRow
+  pathways: PathwayListRow
+  pubmed: PubmedRow
+}
+
 /** GET /api/runs/{did}/v/{n}/agents/{agent}; `table` rows differ per agent. */
-export interface AgentPage {
+export interface AgentPage<A extends AgentName = AgentName> {
   summary: SummaryItem[]
-  table: Record<string, unknown>[]
-  chart: HistogramChart | BarChart | null
+  table: AgentRows[A][]
+  chart: HistogramChart | BarChart | null // opentargets: histogram, pubmed: bar
   graph?: Cytoscape // string
   papers?: Paper[] // pubmed
 }
@@ -144,8 +181,8 @@ export interface GeneDetail {
   degree: number
   hub: boolean
   scores: Record<string, { score: number | null; rank: number | null }>
-  pathways: Record<string, unknown>[]
-  seed_paths: string[][]
+  pathways: { id: string; name: string }[]
+  seed_paths: string[][] // shortest PPI paths to the nearest seeds, gene first
   papers: Paper[]
 }
 

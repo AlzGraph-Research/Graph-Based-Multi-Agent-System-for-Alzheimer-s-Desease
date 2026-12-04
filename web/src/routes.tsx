@@ -1,5 +1,7 @@
 import type { RouteObject } from 'react-router'
 import { Shell } from '@/layout/Shell'
+import { Home } from '@/pages/Home'
+import { LazyAgentPage, LazyGraphPage } from '@/pages/lazy'
 import { Placeholder } from '@/pages/Placeholder'
 import { RunProvider } from '@/state/run'
 
@@ -11,9 +13,9 @@ export const routes: RouteObject[] = [
       </RunProvider>
     ),
     children: [
-      { index: true, element: <Placeholder eyebrow="HOME" title="Disease mechanisms from a knowledge graph" /> },
-      { path: 'collect/:agent', element: <Placeholder /> },
-      { path: 'graph', element: <Placeholder /> },
+      { index: true, element: <Home /> },
+      { path: 'collect/:agent', element: <LazyAgentPage /> },
+      { path: 'graph', element: <LazyGraphPage /> },
       { path: 'discover', element: <Placeholder /> },
       { path: 'reports', element: <Placeholder /> },
       { path: 'reports/:discoveryId', element: <Placeholder /> },

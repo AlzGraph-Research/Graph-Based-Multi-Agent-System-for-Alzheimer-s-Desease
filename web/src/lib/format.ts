@@ -1,0 +1,32 @@
+// Number formatting and outbound links shared by the data pages.
+
+/** Mirrors alzgraph.agents.graph.IN_SILICO_LINE: shown on every result page. */
+export const IN_SILICO_LINE =
+  'These are in-silico hypotheses from a knowledge graph, not clinical findings.'
+
+/** Integers with thousands separators; other numbers to `digits` significant places. */
+export function fmt(v: string | number | null | undefined, digits = 3): string {
+  if (v === null || v === undefined || v === '') return '–'
+  if (typeof v === 'string') return v
+  if (!Number.isFinite(v)) return '–'
+  if (Number.isInteger(v)) return v.toLocaleString('en-US')
+  return Number(v.toPrecision(digits)).toString()
+}
+
+/** p-values: plain to three decimals, scientific when small. */
+export function fmtP(p: number | null | undefined): string {
+  if (p === null || p === undefined || !Number.isFinite(p)) return '–'
+  return p < 0.001 ? p.toExponential(1) : p.toFixed(3)
+}
+
+export const openTargetsUrl = (ensemblId: string) =>
+  `https://platform.opentargets.org/target/${encodeURIComponent(ensemblId)}`
+
+export const reactomeUrl = (id: string) =>
+  `https://reactome.org/content/detail/${encodeURIComponent(id)}`
+
+export const pubmedUrl = (pmid: string) =>
+  `https://pubmed.ncbi.nlm.nih.gov/${encodeURIComponent(pmid)}/`
+
+/** Reactome stable ids look like R-HSA-123456; KEGG ids get no link yet. */
+export const isReactome = (id: string) => /^R-[A-Z]{3}-\d+$/.test(id)
