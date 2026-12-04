@@ -81,7 +81,7 @@ describe('FetchMorePanel', () => {
     expect(partners.max).toBe('50')
     expect(confidence.value).toBe('700')
     expect(screen.getByText(/This will rerun STRING, pathways, PubMed counts/)).toBeTruthy()
-    expect(screen.getByText(/Open Targets data is reused/)).toBeTruthy()
+    expect(screen.getByText(/; the Open Targets data is reused\./)).toBeTruthy()
   })
 
   it('is disabled with a reason while a version of the disease is collecting', async () => {
@@ -90,6 +90,17 @@ describe('FetchMorePanel', () => {
     expect(partners.disabled).toBe(true)
     expect((screen.getByRole('button', { name: /Fetch more/ }) as HTMLButtonElement).disabled).toBe(true)
     expect(screen.getByText(/v2 is still collecting/)).toBeTruthy()
+  })
+
+  it('Pathways: names every reused source in one plural sentence', async () => {
+    renderPanel('pathways', state([v(1)], 1))
+    expect(await screen.findByText(/; the Open Targets and STRING data are reused\./)).toBeTruthy()
+  })
+
+  it('PubMed: the gene search is also blocked while another version collects', async () => {
+    renderPanel('pubmed', state([v(1), v(2, { status: 'queued', trigger: 'fetch_more' })], 1))
+    const gene = await screen.findByLabelText('Gene symbol') as HTMLInputElement
+    expect(gene.disabled).toBe(true)
   })
 
   it('is disabled when the selected version is not the latest finished one', async () => {

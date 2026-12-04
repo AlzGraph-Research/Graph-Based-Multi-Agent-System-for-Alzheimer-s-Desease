@@ -34,12 +34,13 @@ function list(items: string[]): string {
 }
 
 /** "This will rerun STRING, pathways, PubMed counts, the ranking and the evidence papers;
- *  Open Targets data is reused." from the steps the agent's fetch-more reruns (rerun_plan). */
+ *  the Open Targets data is reused." from the steps the agent's fetch-more reruns
+ *  (rerun_plan); several sources read "the Open Targets and STRING data are reused". */
 function rerunSentence(reruns: string[]): string {
   const named = [...new Set(reruns.map((s) => STEP_LABEL[s]).filter((s): s is string => !!s))]
   const reused = AGENTS.filter((a) => !reruns.includes(a)).map((a) => AGENT_LABEL[a])
   return `This will rerun ${list(named)}` +
-    (reused.length ? `; ${list(reused)} data is reused.` : '.')
+    (reused.length ? `; the ${list(reused)} data ${reused.length > 1 ? 'are' : 'is'} reused.` : '.')
 }
 
 type Values = Record<string, number | boolean | string>
@@ -219,7 +220,8 @@ function Form({ agent, schema, meta, onChanged }: {
         </div>
       </form>
       {agent === 'pubmed' && (
-        <GeneSearch meta={meta} blocked={meta.status !== 'done' || latest !== meta.version}
+        <GeneSearch meta={meta}
+                    blocked={!!active || meta.status !== 'done' || latest !== meta.version}
                     onChanged={onChanged} />
       )}
     </>
@@ -255,7 +257,7 @@ function GeneSearch({ meta, blocked, onChanged }: {
         setMessage({ tone: 'info', text: reply.message })
       }
     } catch (err) {
-      const calm = err instanceof ApiError && [400, 409].includes(err.status)
+      const calm = err instanceof ApiError && [400, 409, 429].includes(err.status)
       setMessage({ tone: calm ? 'info' : 'error', text: errorText(err) })
     } finally {
       setSending(false)
