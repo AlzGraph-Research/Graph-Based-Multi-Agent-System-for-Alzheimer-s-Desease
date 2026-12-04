@@ -18,9 +18,12 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN useradd --create-home --uid 1000 user
 WORKDIR /app
 
+# Dependencies in their own layer: install from pyproject.toml with an empty package, so
+# code changes do not reinstall them.
 COPY pyproject.toml ./
+RUN mkdir -p src/alzgraph && touch src/alzgraph/__init__.py     && pip install ".[api]" && pip uninstall -y alzgraph && rm -rf src build
 COPY src/ ./src/
-RUN pip install ".[api]"
+RUN pip install --no-deps . && rm -rf build
 
 COPY --from=web /web/dist /app/static
 
