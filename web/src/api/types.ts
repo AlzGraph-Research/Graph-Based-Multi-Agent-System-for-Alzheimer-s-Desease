@@ -1,0 +1,416 @@
+// TypeScript mirrors of the JSON the FastAPI backend (src/alzgraph/api) returns.
+// Non-finite floats are serialised as null by the backend.
+
+// ---- runs (store.py) ------------------------------------------------------------------
+
+export const AGENTS = ['opentargets', 'string', 'pathways', 'pubmed'] as const
+export type AgentName = (typeof AGENTS)[number]
+
+export type RunStatus = 'queued' | 'running' | 'done' | 'failed'
+export type Trigger = 'seed' | 'user' | 'fetch_more' | 'auto'
+
+/** store.VersionMeta.to_dict() */
+export interface VersionMeta {
+  disease_id: string
+  disease_name: string
+  version: number
+  status: RunStatus
+  agents: Partial<Record<AgentName, RunStatus>>
+  settings: Record<string, unknown>
+  parent: number | null
+  changed: Record<string, unknown>
+  trigger: Trigger
+  created_at: string
+  finished_at: string | null
+  counts: Record<string, number> | null
+  best_auroc: number | null
+  error: string | null
+}
+
+/** One entry of GET /api/runs */
+export interface RunSummary {
+  disease_id: string
+  disease_name: string
+  default_version: number | null
+  versions: VersionMeta[]
+}
+
+/** GET /api/runs/{did} */
+export interface RunVersions {
+  default_version: number | null
+  versions: VersionMeta[]
+}
+
+/** queries.overview(), included in GET /api/runs/{did}/v/{n} when the version is done */
+export interface Overview {
+  disease_id: string
+  disease_name: string
+  retrieved_at: string
+  best_gene: string
+  best_pw: string
+  counts: {
+    genes: number
+    seeds: number
+    novel: number
+    pathways: number
+    ppi_edges: number
+    genes_with_papers: number
+    papers: number
+  }
+}
+
+/** GET /api/runs/{did}/v/{n} */
+export interface VersionDetail extends VersionMeta {
+  overview?: Overview
+}
+
+// ---- graph (serialize.cytoscape) -------------------------------------------------------
+
+export type NodeKind = 'seed' | 'novel' | 'gene' | 'pathway' | 'disease'
+
+export interface CyNode {
+  data: { id: string; label: string; kind: NodeKind }
+}
+
+export interface CyEdge {
+  data: { id: string; source: string; target: string; kind: string; weight: number | null }
+}
+
+/** serialize.cytoscape(); GET /api/runs/{did}/v/{n}/graph */
+export interface Cytoscape {
+  nodes: CyNode[]
+  edges: CyEdge[]
+}
+
+// ---- agent pages (serialize.agent_page) -------------------------------------------------
+
+export interface SummaryItem {
+  label: string
+  value: string | number | null
+}
+
+export interface HistogramChart {
+  type: 'histogram'
+  series: { bin_start: number; bin_end: number; count: number }[]
+}
+
+export interface BarChart {
+  type: 'bar'
+  series: { label: string; value: number }[]
+}
+
+export interface Paper {
+  gene?: string
+  pmid: string | null
+  title: string | null
+  journal: string | null
+  year: number | string | null
+  abstract?: string | null
+}
+
+/** GET /api/runs/{did}/v/{n}/agents/{agent}; `table` rows differ per agent. */
+export interface AgentPage {
+  summary: SummaryItem[]
+  table: Record<string, unknown>[]
+  chart: HistogramChart | BarChart | null
+  graph?: Cytoscape // string
+  papers?: Paper[] // pubmed
+}
+
+// ---- gene / pathway tables (app/queries.py) ---------------------------------------------
+
+export interface GeneRow {
+  rank: number
+  gene: string
+  score: number
+  degree: number
+  hub: boolean
+  n_cooccurrence: number | null
+  n_papers: number
+  pathways: string
+}
+
+export interface GeneTable {
+  rows: GeneRow[]
+  matched_pathways: { id: string; name: string }[]
+  empty_reason: string | null
+}
+
+export interface GeneDetail {
+  gene: string
+  name: string | null
+  gene_id: string | null
+  is_seed: boolean
+  degree: number
+  hub: boolean
+  scores: Record<string, { score: number | null; rank: number | null }>
+  pathways: Record<string, unknown>[]
+  seed_paths: string[][]
+  papers: Paper[]
+}
+
+export interface PathwayRow {
+  rank: number
+  pathway_id: string
+  name: string
+  score: number
+  size: number
+  n_seeds: number
+  n_novel: number
+  p_value: number
+  q_value: number
+}
+
+export interface PathwayTable {
+  rows: PathwayRow[]
+  empty_reason: string | null
+}
+
+export interface PathwayDetail {
+  id: string
+  name: string
+  size: number
+  seeds: string[]
+  p_value: number
+  q_value: number
+  novel: { gene: string; score: number; rank: number }[]
+  scores: Record<string, number>
+}
+
+export interface EvaluationRow {
+  method: string
+  auroc: number | null
+  auroc_std: number | null
+  n: number | null
+  recall20?: number | null
+  recall20_std?: number | null
+  prec10?: number | null
+  prec10_std?: number | null
+}
+
+/** GET /api/runs/{did}/v/{n}/evaluation */
+export interface Evaluation {
+  genes: EvaluationRow[]
+  pathways: EvaluationRow[]
+  info: Record<string, unknown> | null
+}
+
+// ---- agents: cards and traces (agents/schemas.py, agents/findings.py) --------------------
+
+export interface Claim {
+  text: string
+  citations: string[]
+}
+
+export interface HypothesisCard {
+  gene: string
+  chain: string[]
+  rationale: string
+  graph_evidence: string[]
+  claims: Claim[]
+  uncertainty: string
+}
+
+export interface TraceEvent {
+  step: string
+  kind: string
+  detail: Record<string, unknown>
+  ms: number
+}
+
+/** findings.result_to_dict() */
+export interface AgentResult {
+  answer: string
+  language: string
+  cards: HypothesisCard[]
+  cited_pmids: string[]
+  stopped_by_budget: boolean
+  error: string | null
+  trace: TraceEvent[]
+}
+
+// ---- ask (routes_ask.py) -----------------------------------------------------------------
+
+export interface AskBody {
+  disease_id: string
+  version: number
+  question: string
+}
+
+/** POST /api/ask */
+export interface AskReply {
+  status: string // "ok" | "invalid" | "unconfigured" | limit reasons
+  message: string | null
+  result: AgentResult | null
+}
+
+/** GET /api/limits */
+export interface Limits {
+  session_remaining: number
+  questions_remaining: number
+  runs_remaining: number
+}
+
+// ---- discovery (discovery/schemas.py, routes_discover.py, api/jobs.py) -------------------
+
+export interface Focus {
+  keywords: string[]
+  method: string | null // null = the best gene method by evaluation
+  exclude_hubs: boolean
+  n_candidates: number // 1..25
+  n_cards: number // 0..5
+}
+
+export interface DiscoveryResult {
+  candidates: Record<string, unknown>
+  gate_reports: Record<string, unknown>[]
+  decision: { action: string; reason: string } | null
+  cards: HypothesisCard[] // Critic-accepted only
+  dropped: { gene: string; problems: string[] }[]
+  abstract: string
+  cited_pmids: string[]
+  trace: TraceEvent[]
+  stopped_by_budget: boolean
+  error: string | null
+  papers: Record<string, { pmid: string; title?: string; year?: number | string;
+                           journal?: string; genes?: string[] }>
+}
+
+export interface DiscoverBody {
+  disease_id: string
+  version: number
+  focus?: Partial<Focus>
+}
+
+/** POST /api/discoveries: 202 {discovery_id} or 200 {status, message} refusal */
+export type DiscoverReply = { discovery_id: string } | { status: string; message: string }
+
+export type DiscoveryStatus = 'queued' | 'running' | 'done' | 'failed'
+
+export interface StepEvent {
+  seq: number
+  type: 'step'
+  step: string
+  status: string
+  detail: Record<string, unknown>
+}
+
+export interface FinishedEvent {
+  seq: number
+  type: 'finished'
+  status: DiscoveryStatus
+  error: string | null
+}
+
+export type DiscoveryEvent = StepEvent | FinishedEvent
+
+/** One entry of GET /api/discoveries */
+export interface DiscoverySummary {
+  id: string
+  disease_id: string
+  disease_name: string
+  version: number
+  focus: Focus
+  status: DiscoveryStatus
+  created_at: string
+  finished_at: string | null
+  error?: string | null
+  n_cards: number
+}
+
+/** GET /api/discoveries/{id} */
+export interface DiscoveryDoc {
+  id: string
+  disease_id: string
+  disease_name: string
+  version: number
+  focus: Focus
+  status: DiscoveryStatus
+  created_at: string
+  finished_at: string | null
+  error?: string | null
+  result: DiscoveryResult | null
+  report: ReportDoc | null
+  events: DiscoveryEvent[]
+}
+
+// ---- report (discovery/report.py) ---------------------------------------------------------
+
+export interface ParagraphBlock {
+  type: 'paragraph'
+  text: string
+  cites: string[] // PMIDs; numbered only if in the References list
+}
+
+export interface NoteBlock {
+  type: 'note'
+  text: string
+}
+
+export interface TableBlock {
+  type: 'table'
+  number: number
+  caption: string
+  columns: string[]
+  rows: (string | number | null)[][]
+}
+
+export interface FigureBlock {
+  type: 'figure'
+  number: number
+  caption: string
+  graph: Cytoscape
+}
+
+export interface CardBlock {
+  type: 'card'
+  card: HypothesisCard
+  ref_numbers: Record<string, number> // pmid -> reference number
+}
+
+export interface LiteratureBlock {
+  type: 'literature'
+  label: string // "retrieved literature (not reviewed by the Critic)"
+  papers: { pmid: string; title: string | null; year: number | string | null;
+            journal: string | null }[]
+}
+
+export interface ReferenceItem {
+  n: number
+  pmid: string
+  title: string
+  year: number | string | null
+  journal: string | null
+}
+
+export interface ReferencesBlock {
+  type: 'references'
+  items: ReferenceItem[]
+}
+
+export type Block =
+  | ParagraphBlock
+  | NoteBlock
+  | TableBlock
+  | FigureBlock
+  | CardBlock
+  | LiteratureBlock
+  | ReferencesBlock
+
+export interface Section {
+  id: string
+  number: string | null
+  title: string
+  blocks: Block[]
+}
+
+export interface ReportDoc {
+  title: string
+  disease_id: string
+  disease_name: string
+  version: number
+  focus: Focus
+  generated_at: string
+  in_silico: string
+  sections: Section[]
+}

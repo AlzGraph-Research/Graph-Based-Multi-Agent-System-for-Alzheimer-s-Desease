@@ -1,0 +1,76 @@
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+@import "./theme.css";
+
+/* Light only: shadcn's dark: utilities apply under a .dark class we never set. */
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-sans: var(--az-font-sans);
+  --font-serif: var(--az-font-serif);
+  --font-heading: var(--az-font-serif);
+  --color-panel: var(--az-panel);
+  --color-rule: var(--az-border);
+  --color-ink: var(--az-text);
+  --color-ink-muted: var(--az-muted);
+  --color-ok: var(--az-done);
+  --color-ring: var(--ring);
+  --color-input: var(--input);
+  --color-border: var(--border);
+  --color-destructive: var(--destructive);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-accent: var(--accent);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-muted: var(--muted);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-secondary: var(--secondary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary: var(--primary);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-popover: var(--popover);
+  --color-card-foreground: var(--card-foreground);
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-background: var(--background);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+}
+
+/* shadcn/ui tokens mapped onto the academic palette (theme.css). */
+:root {
+  --background: var(--az-bg);
+  --foreground: var(--az-text);
+  --card: var(--az-bg);
+  --card-foreground: var(--az-text);
+  --popover: var(--az-bg);
+  --popover-foreground: var(--az-text);
+  --primary: var(--az-accent);
+  --primary-foreground: #ffffff;
+  --secondary: var(--az-panel);
+  --secondary-foreground: var(--az-text);
+  --muted: var(--az-panel);
+  --muted-foreground: var(--az-muted);
+  --accent: #eeebe3;
+  --accent-foreground: var(--az-text);
+  --destructive: var(--az-failed);
+  --border: var(--az-border);
+  --input: #d9d4c8;
+  --ring: var(--az-accent);
+  --radius: 0.3rem;
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+  html {
+    @apply font-sans;
+    -webkit-font-smoothing: antialiased;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
