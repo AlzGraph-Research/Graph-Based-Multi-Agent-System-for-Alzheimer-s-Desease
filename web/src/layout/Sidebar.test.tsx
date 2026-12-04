@@ -31,12 +31,14 @@ const state: RunState = {
   loading: false,
   error: null,
   setRun: () => {},
+  refresh: async () => {},
+  live: null,
 }
 
-function renderSidebar() {
+function renderSidebar(value: RunState = state) {
   return render(
     <MemoryRouter>
-      <RunContext.Provider value={state}>
+      <RunContext.Provider value={value}>
         <Sidebar />
       </RunContext.Provider>
     </MemoryRouter>,
@@ -64,5 +66,15 @@ describe('Sidebar', () => {
     expect(screen.getByRole('link', { name: /Open Targets/ }).textContent).toContain('●')
     expect(screen.getByRole('link', { name: /Pathways/ }).textContent).toContain('○')
     expect(screen.getByRole('link', { name: /PubMed/ }).textContent).toContain('✕')
+  })
+
+  it('follows the live agent statuses of a collecting run', () => {
+    renderSidebar({ ...state, live: {
+      events: [], status: 'running', done: false, error: null,
+      agents: { opentargets: 'done', string: 'done', pathways: 'running', pubmed: 'queued' },
+    } })
+    expect(screen.getByRole('link', { name: /STRING/ }).textContent).toContain('●')
+    expect(screen.getByRole('link', { name: /Pathways/ }).textContent).toContain('◐')
+    expect(screen.getByRole('link', { name: /PubMed/ }).textContent).toContain('○')
   })
 })

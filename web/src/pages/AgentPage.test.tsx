@@ -22,7 +22,7 @@ function state(over: Partial<RunState> = {}): RunState {
   return { runs: [{ disease_id: meta.disease_id, disease_name: meta.disease_name,
                     default_version: 1, versions: [meta] }],
            diseaseId: meta.disease_id, version: 1, meta, loading: false, error: null,
-           setRun: () => {}, ...over }
+           setRun: () => {}, refresh: async () => {}, live: null, ...over }
 }
 
 const STRING_PAGE: AgentPageData<'string'> = {

@@ -165,6 +165,14 @@ export function Home() {
             Explore the knowledge graph
           </Link>
         </div>
+        <p className="mt-5 max-w-[44rem] text-[0.88rem] text-ink-muted">
+          Interested in another disease?{' '}
+          <Link to={{ pathname: '/discover', search }} state={{ focusSearch: true }}
+                className="font-medium text-primary underline-offset-2 hover:underline">
+            Explore another disease →
+          </Link>{' '}
+          Search Open Targets for any disease; a new one is collected by the four agents while you watch.
+        </p>
       </section>
 
       {versions.length > 0 && (

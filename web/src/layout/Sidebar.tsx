@@ -31,7 +31,7 @@ function StatusGlyph({ status }: { status: RunStatus | undefined }) {
 }
 
 function RunSelector() {
-  const { runs, diseaseId, version, loading, error, setRun } = useRun()
+  const { runs, diseaseId, version, loading, error, setRun, live } = useRun()
   const value = diseaseId && version !== null ? `${diseaseId}|${version}` : undefined
   const empty = !loading && runs.length === 0
 
@@ -56,15 +56,20 @@ function RunSelector() {
           {runs.map((r) => (
             <SelectGroup key={r.disease_id}>
               {runs.length > 1 && <SelectLabel>{r.disease_name}</SelectLabel>}
-              {[...r.versions].reverse().map((m) => (
-                <SelectItem key={m.version} value={`${r.disease_id}|${m.version}`}
-                            className="text-[0.8rem]">
-                  {r.disease_name} v{m.version}
-                  {m.status !== 'done' && (
-                    <span className="text-ink-muted"> · {GLYPH[m.status]?.label ?? m.status}</span>
-                  )}
-                </SelectItem>
-              ))}
+              {[...r.versions].reverse().map((m) => {
+                // the selected version's live events are newer than the listed meta
+                const selected = m.disease_id === diseaseId && m.version === version
+                const status = selected && live ? live.status : m.status
+                return (
+                  <SelectItem key={m.version} value={`${r.disease_id}|${m.version}`}
+                              className="text-[0.8rem]">
+                    {r.disease_name} v{m.version}
+                    {status !== 'done' && (
+                      <span className="text-ink-muted"> · {GLYPH[status]?.label ?? status}</span>
+                    )}
+                  </SelectItem>
+                )
+              })}
             </SelectGroup>
           ))}
         </SelectContent>
@@ -74,7 +79,9 @@ function RunSelector() {
 }
 
 export function Sidebar() {
-  const { meta } = useRun()
+  const { meta, live } = useRun()
+  // While the selected version collects, its live events move the glyphs.
+  const agents = live?.agents ?? meta?.agents
   const { search } = useLocation()
 
   return (
@@ -104,7 +111,7 @@ export function Sidebar() {
                   )}
                 >
                   <span>{item.label}</span>
-                  {item.agent && <StatusGlyph status={meta?.agents[item.agent]} />}
+                  {item.agent && <StatusGlyph status={agents?.[item.agent]} />}
                 </NavLink>
               </li>
             ))}

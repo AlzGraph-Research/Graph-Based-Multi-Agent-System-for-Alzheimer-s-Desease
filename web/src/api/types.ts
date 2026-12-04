@@ -35,6 +35,65 @@ export interface RunSummary {
   versions: VersionMeta[]
 }
 
+// ---- collection (routes_collect.py, pipeline/collect.py) -------------------------------
+
+/** One hit of GET /api/diseases/search?q= */
+export interface DiseaseHit {
+  id: string
+  name: string
+  description: string
+}
+
+/** One entry of GET /api/queue; pending versions are numbered from 1, the running one is 0. */
+export interface QueueRow {
+  disease_id: string
+  version: number
+  position: number
+  status: RunStatus
+}
+
+export const STAGES = ['graph', 'ranking', 'evaluation', 'evidence', 'snapshot'] as const
+export type StageName = (typeof STAGES)[number]
+
+export interface AgentEvent {
+  seq: number
+  type: 'agent'
+  agent: AgentName
+  status: RunStatus
+  message: string
+  counts: Record<string, number | null>
+}
+
+export interface StageEvent {
+  seq: number
+  type: 'stage'
+  stage: StageName
+  status: 'running' | 'done' | 'failed'
+  message: string
+}
+
+/** A data-sufficiency gate (agents/gates.py GateReport); `metrics.suggest` names the agent
+ *  that could add more data. */
+export interface GateEvent {
+  seq: number
+  type: 'gate'
+  name: string
+  passed: boolean
+  metrics: Record<string, unknown>
+  flagged: string[]
+  message: string
+}
+
+export interface RunFinishedEvent {
+  seq: number
+  type: 'finished'
+  status: RunStatus
+  error: string | null
+}
+
+/** GET /api/runs/{did}/v/{n}/events */
+export type CollectEvent = AgentEvent | StageEvent | GateEvent | RunFinishedEvent
+
 /** GET /api/runs/{did} */
 export interface RunVersions {
   default_version: number | null

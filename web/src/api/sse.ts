@@ -13,20 +13,27 @@ export interface EventStream<T> {
   error: string | null
 }
 
-const EVENT_TYPES = ['step', 'finished'] as const
+/** Discovery streams send `step` events; collection runs send `agent`, `stage` and `gate`. */
+export const DISCOVERY_EVENTS = ['step'] as const
+export const COLLECT_EVENTS = ['agent', 'stage', 'gate'] as const
 const EMPTY: EventStream<never> = { events: [], done: false, error: null }
 
 /**
  * Subscribe to a server-sent event stream. Events are deduplicated by id, so the replay
  * that follows an automatic reconnect (Last-Event-ID) never doubles an entry. The stream
- * is closed after the "finished" event. Pass `null` to stay disconnected.
+ * is closed after the "finished" event, which is always listened for besides `types`.
+ * Pass `null` to stay disconnected.
  */
-export function useEventStream<T = unknown>(url: string | null): EventStream<T> {
+export function useEventStream<T = unknown>(
+  url: string | null, types: readonly string[] = DISCOVERY_EVENTS,
+): EventStream<T> {
   const [state, setState] = useState<EventStream<T> & { url: string | null }>(
     { ...EMPTY, url })
 
   // Reset when the url changes (state derived from props, no effect needed).
   if (state.url !== url) setState({ ...EMPTY, url })
+
+  const typeKey = types.join(',')
 
   useEffect(() => {
     if (!url) return
@@ -49,7 +56,7 @@ export function useEventStream<T = unknown>(url: string | null): EventStream<T> 
       })
     }
 
-    for (const t of EVENT_TYPES) es.addEventListener(t, onEvent as EventListener)
+    for (const t of [...typeKey.split(','), 'finished']) es.addEventListener(t, onEvent as EventListener)
     es.onerror = () => {
       // While CONNECTING the browser retries by itself; CLOSED means it gave up.
       if (es.readyState === EventSource.CLOSED) {
@@ -57,7 +64,7 @@ export function useEventStream<T = unknown>(url: string | null): EventStream<T> 
       }
     }
     return () => es.close()
-  }, [url])
+  }, [url, typeKey])
 
   return { events: state.events, done: state.done, error: state.error }
 }

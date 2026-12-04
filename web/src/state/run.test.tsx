@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunSummary, VersionMeta } from '@/api/types'
@@ -52,5 +52,69 @@ describe('RunProvider', () => {
   it('uses the default version when only ?d= is given', async () => {
     renderAt('/graph?d=D1')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|2|Disease one'))
+  })
+})
+
+class FakeEventSource {
+  static instances: FakeEventSource[] = []
+  static readonly CLOSED = 2
+  readyState = 1
+  onerror: ((e: Event) => void) | null = null
+  url: string
+  private listeners = new Map<string, ((e: MessageEvent) => void)[]>()
+  constructor(url: string) {
+    this.url = url
+    FakeEventSource.instances.push(this)
+  }
+  addEventListener(type: string, fn: (e: MessageEvent) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn])
+  }
+  close() { this.readyState = FakeEventSource.CLOSED }
+  emit(type: string, data: { seq: number; [k: string]: unknown }) {
+    const ev = new MessageEvent(type, { data: JSON.stringify(data), lastEventId: String(data.seq) })
+    for (const fn of this.listeners.get(type) ?? []) fn(ev)
+  }
+}
+
+function LiveProbe() {
+  const { live, meta } = useRun()
+  return <output>{`${meta?.status}|${live?.status ?? '-'}|${live?.agents.opentargets ?? '-'}`}</output>
+}
+
+describe('RunProvider live run', () => {
+  let runs: RunSummary[]
+  let fetchMock: ReturnType<typeof vi.fn>
+
+  beforeEach(() => {
+    FakeEventSource.instances = []
+    runs = [{ disease_id: 'D1', disease_name: 'Disease one', default_version: null,
+              versions: [{ ...version(1, 'queued'), trigger: 'user' }] }]
+    fetchMock = vi.fn(async () => new Response(JSON.stringify(runs)))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('EventSource', FakeEventSource)
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  it('follows the selected collecting version with one stream and reloads the runs when it ends', async () => {
+    render(
+      <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+        <RunProvider><LiveProbe /></RunProvider>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('queued|queued|-'))
+    expect(FakeEventSource.instances.map((e) => e.url)).toEqual(['/api/runs/D1/v/1/events'])
+    const es = FakeEventSource.instances[0]
+    act(() => es.emit('agent', { seq: 1, type: 'agent', agent: 'opentargets', status: 'running',
+                                 message: 'collecting', counts: {} }))
+    expect(screen.getByRole('status').textContent).toBe('queued|running|running')
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    runs = [{ ...runs[0], default_version: 1, versions: [version(1, 'done')] }]
+    act(() => es.emit('finished', { seq: 2, type: 'finished', status: 'done', error: null }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('done|-|-'))
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(FakeEventSource.instances).toHaveLength(1)
   })
 })

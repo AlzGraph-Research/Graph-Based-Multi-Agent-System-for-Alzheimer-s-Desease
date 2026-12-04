@@ -1,12 +1,14 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router'
-import { api, apiUrl } from '@/api/client'
-import type { DiscoverReply, DiscoveryEvent, Focus, VersionDetail } from '@/api/types'
+import { api, ApiError, apiUrl } from '@/api/client'
+import type { DiscoverReply, DiscoveryEvent, Focus, VersionDetail, VersionMeta } from '@/api/types'
 import { errorText, useApi } from '@/api/useApi'
 import { useEventStream } from '@/api/sse'
+import { DiseaseSearch, type PickedDisease } from '@/components/DiseaseSearch'
 import { Notice } from '@/components/Notice'
 import { PageHeader } from '@/components/PageHeader'
 import { ProgressTimeline } from '@/components/ProgressTimeline'
+import { RunProgress } from '@/components/RunProgress'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
 import { cn } from '@/lib/utils'
 import { useRun } from '@/state/run'
@@ -27,12 +29,20 @@ export function Discover() {
   const [focus, setFocus] = useState<Focus>(DEFAULT_FOCUS)
   const [jobId, setJobId] = useState<string | null>(null)
 
-  // Another run selected in the sidebar: start again from step 1.
+  // Another run selected in the sidebar: start again from step 1. A run chosen in step 1
+  // itself keeps the step it asked for.
   const runKey = `${run.diseaseId}|${run.version}`
   const [seenRun, setSeenRun] = useState(runKey)
+  const [chosen, setChosen] = useState<string | null>(null)
   if (seenRun !== runKey && !jobId) {
     setSeenRun(runKey)
-    setStep(1)
+    if (runKey !== chosen) setStep(1)
+  }
+
+  const choose = (diseaseId: string, version: number, next: 1 | 2) => {
+    setChosen(`${diseaseId}|${version}`)
+    run.setRun(diseaseId, version)
+    setStep(next)
   }
 
   const titles = ['Which disease?', 'What should the agents look for?', 'The agents are working']
@@ -43,7 +53,7 @@ export function Discover() {
         STEP {step} OF 3 · {STEP_NAMES[step - 1]}
       </div>
       <h2 className="mb-4 font-serif text-[1.45rem] leading-tight font-semibold">{titles[step - 1]}</h2>
-      {step === 1 && <DiseaseStep onNext={() => setStep(2)} />}
+      {step === 1 && <DiseaseStep onNext={() => setStep(2)} choose={choose} />}
       {step === 2 && (
         <FocusStep focus={focus} setFocus={setFocus} onBack={() => setStep(1)}
                    onStarted={(id) => { setJobId(id); setStep(3) }} />
@@ -54,30 +64,118 @@ export function Discover() {
   )
 }
 
-function DiseaseStep({ onNext }: { onNext: () => void }) {
+/** Versions shown as a collection in progress (or how it failed) instead of a ready run. */
+const COLLECTING: VersionMeta['status'][] = ['queued', 'running', 'failed']
+
+function DiseaseStep({ onNext, choose }: {
+  onNext: () => void
+  choose: (diseaseId: string, version: number, next: 1 | 2) => void
+}) {
   const run = useRun()
-  const problem = runProblem(run)
+  const { state } = useLocation()
+  const [starting, setStarting] = useState<string | null>(null)
+  const [notice, setNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
+  const collecting = run.meta !== null && COLLECTING.includes(run.meta.status)
+  const problem = collecting ? null : runProblem(run)
+
+  async function pick(d: PickedDisease) {
+    setNotice(null)
+    const ready = run.runs.find((r) => r.disease_id === d.id)?.default_version
+    if (ready !== undefined && ready !== null) {
+      choose(d.id, ready, 2)
+      return
+    }
+    setStarting(d.name)
+    try {
+      // 202: a new version is queued; 200: the disease is already collecting (or done).
+      const meta = await api.post<VersionMeta>('/runs', { disease_id: d.id, disease_name: d.name })
+      await run.refresh()
+      choose(meta.disease_id, meta.version, meta.status === 'done' ? 2 : 1)
+    } catch (e) {
+      setNotice(e instanceof ApiError && e.status === 429
+        ? { tone: 'info', text: e.detail }
+        : { tone: 'error', text: `The collection could not start (${errorText(e)}).` })
+    } finally {
+      setStarting(null)
+    }
+  }
+
   return (
     <>
       <div className="prose-serif max-w-[44rem]">
         <p>
           A discovery works on one collected run: its knowledge graph, rankings and evidence papers.
-          Choose the run in the sidebar.
+          Alzheimer disease is collected already. Search for any other disease in Open Targets:
+          one that is <i>ready</i> can be explored straight away, and for a new one the four
+          collection agents gather its data first.
         </p>
       </div>
-      {run.meta && (
-        <dl className="mt-2 grid max-w-md grid-cols-[7rem_1fr] gap-y-1 border-y border-rule py-3 text-[0.88rem]">
-          <dt className="text-ink-muted">Disease</dt>
-          <dd><b className="font-semibold">{run.meta.disease_name}</b> <span className="text-ink-muted">{run.meta.disease_id}</span></dd>
-          <dt className="text-ink-muted">Version</dt>
-          <dd>v{run.meta.version} · collected {run.meta.created_at.slice(0, 10)}</dd>
-        </dl>
-      )}
-      {problem && <Notice tone={problem.tone} className="mt-4">{problem.text}</Notice>}
-      <div className="mt-6">
-        <Button onClick={onNext} disabled={problem !== null}>Next →</Button>
+      <div className="mt-4">
+        <DiseaseSearch onPick={(d) => void pick(d)}
+                       autoFocus={Boolean((state as { focusSearch?: boolean } | null)?.focusSearch)} />
       </div>
+      {starting && <Notice className="mt-4 max-w-[44rem]">Starting the collection for {starting}…</Notice>}
+      {notice && <Notice tone={notice.tone} className="mt-4 max-w-[44rem]">{notice.text}</Notice>}
+
+      {collecting && run.meta && <CollectStep meta={run.meta} onDone={onNext} />}
+      {!collecting && (
+        <>
+          {run.meta && (
+            <dl className="mt-6 grid max-w-md grid-cols-[7rem_1fr] gap-y-1 border-y border-rule py-3 text-[0.88rem]">
+              <dt className="text-ink-muted">Disease</dt>
+              <dd><b className="font-semibold">{run.meta.disease_name}</b> <span className="text-ink-muted">{run.meta.disease_id}</span></dd>
+              <dt className="text-ink-muted">Version</dt>
+              <dd>v{run.meta.version} · collected {run.meta.created_at.slice(0, 10)}</dd>
+            </dl>
+          )}
+          {problem && <Notice tone={problem.tone} className="mt-4">{problem.text}</Notice>}
+          <div className="mt-6">
+            <Button onClick={onNext} disabled={problem !== null}>
+              {run.meta ? `Next with ${run.meta.disease_name} →` : 'Next →'}
+            </Button>
+          </div>
+        </>
+      )}
     </>
+  )
+}
+
+/** A new disease being collected: the agents' live progress; step 2 opens when it is done. */
+function CollectStep({ meta, onDone }: { meta: VersionMeta; onDone: () => void }) {
+  const { live, refresh } = useRun()
+  const status = live?.status ?? meta.status
+  const done = live?.done === true && status === 'done'
+
+  useEffect(() => {
+    if (done) onDone()
+  }, [done, onDone])
+
+  return (
+    <section className="mt-8" aria-labelledby="collect-heading">
+      <h3 id="collect-heading" className="font-serif text-[1.2rem] font-semibold">
+        {status === 'failed' ? 'Collection failed' : 'Collecting'}: {meta.disease_name}{' '}
+        <span className="font-sans text-[0.8rem] font-normal text-ink-muted">{meta.disease_id} · v{meta.version}</span>
+      </h3>
+      {status !== 'failed' && (
+        <p className="mt-1 mb-4 max-w-[44rem] text-[0.88rem] text-ink-muted">
+          Usually 5–25 minutes, depending on how much is known about the disease. You can leave
+          this page: the sidebar shows each agent’s status, and the disease stays selected.
+        </p>
+      )}
+      <div className={status === 'failed' ? 'mt-4' : undefined}>
+        <RunProgress events={live?.events ?? []} status={status}
+                     diseaseId={meta.disease_id} version={meta.version} />
+      </div>
+      {live?.error && !live.done && (
+        <Notice className="mt-4 max-w-[44rem]">
+          The live connection was lost. The collection keeps running; the status is checked every
+          few seconds instead.{' '}
+          <button type="button" onClick={() => void refresh()} className="text-primary underline-offset-2 hover:underline">
+            Check now
+          </button>
+        </Notice>
+      )}
+    </section>
   )
 }
 

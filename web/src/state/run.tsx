@@ -1,9 +1,22 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
-import { api } from '@/api/client'
-import type { RunSummary, VersionMeta } from '@/api/types'
+import { api, apiUrl } from '@/api/client'
+import { COLLECT_EVENTS, useEventStream } from '@/api/sse'
+import type { AgentName, CollectEvent, RunStatus, RunSummary, VersionMeta } from '@/api/types'
 
 const POLL_MS = 3000
+
+/** The live events of the selected version while it collects (or how a failed one ended). */
+export interface LiveRun {
+  events: CollectEvent[]
+  /** meta.agents updated by the agent events received so far */
+  agents: Partial<Record<AgentName, RunStatus>>
+  /** from the latest event: a finished event's status, else running; meta.status before any */
+  status: RunStatus
+  /** the finished event has arrived */
+  done: boolean
+  error: string | null
+}
 
 export interface RunState {
   runs: RunSummary[]
@@ -13,6 +26,23 @@ export interface RunState {
   loading: boolean
   error: string | null
   setRun: (diseaseId: string, version: number) => void
+  /** Reload GET /api/runs, e.g. after a new collection was started. */
+  refresh: () => Promise<void>
+  live: LiveRun | null
+}
+
+/** Versions whose events are worth following: still collecting, or failed (to show where). */
+const STREAMED: RunStatus[] = ['queued', 'running', 'failed']
+
+function liveRun(meta: VersionMeta, events: CollectEvent[], done: boolean,
+                 error: string | null): LiveRun {
+  const agents = { ...meta.agents }
+  let status: RunStatus = meta.status
+  for (const e of events) {
+    if (e.type === 'agent') agents[e.agent] = e.status
+    status = e.type === 'finished' ? e.status : 'running'
+  }
+  return { events, agents, status, done, error }
 }
 
 // oxlint-disable-next-line react/only-export-components -- context is part of this module's API
@@ -52,14 +82,27 @@ export function RunProvider({ children }: { children: ReactNode }) {
   }, [load])
 
   const { diseaseId, version, meta } = select(runs, params.get('d'), params.get('v'))
-  const live = meta?.status === 'queued' || meta?.status === 'running'
+  const collecting = meta?.status === 'queued' || meta?.status === 'running'
 
-  // Keep the agent status glyphs current while the selected version is collecting.
+  // One event stream per selected run: the sidebar glyphs and the Discover progress share it.
+  const url = meta && STREAMED.includes(meta.status)
+    ? apiUrl(`/runs/${encodeURIComponent(meta.disease_id)}/v/${meta.version}/events`) : null
+  const stream = useEventStream<CollectEvent>(url, COLLECT_EVENTS)
+  const live = meta && url ? liveRun(meta, stream.events.map((e) => e.data), stream.done, stream.error)
+    : null
+
+  // The run finished: reload the runs so its final meta (and a new disease) shows everywhere.
   useEffect(() => {
-    if (!live) return
+    // oxlint-disable-next-line react/set-state-in-effect -- state is set after the fetch resolves
+    if (collecting && stream.done) void load()
+  }, [collecting, stream.done, load])
+
+  // Without a live connection, fall back to polling while the version collects.
+  useEffect(() => {
+    if (!collecting || !stream.error) return
     const t = setInterval(() => void load(), POLL_MS)
     return () => clearInterval(t)
-  }, [live, load])
+  }, [collecting, stream.error, load])
 
   const setRun = useCallback((d: string, v: number) => {
     setParams((p) => {
@@ -71,7 +114,8 @@ export function RunProvider({ children }: { children: ReactNode }) {
   }, [setParams])
 
   return (
-    <RunContext.Provider value={{ runs, diseaseId, version, meta, loading, error, setRun }}>
+    <RunContext.Provider value={{ runs, diseaseId, version, meta, loading, error, setRun,
+                                 refresh: load, live }}>
       {children}
     </RunContext.Provider>
   )
