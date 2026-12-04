@@ -400,9 +400,11 @@ class CollectionQueue:
                 pushed = self._push_if_done(did, v)
 
     def _push_if_done(self, did: str, v: int) -> bool:
+        """Push a done version early, but only once the worker has gone on to its automatic
+        child (the long wait this is for); a plain run is pushed once, by run_next."""
         try:
             meta = self.store.get(did, v)
-            if meta is None or meta.status != "done":
+            if meta is None or meta.status != "done" or not self._auto_children(did, v):
                 return False
             self.store.push_version(did, v)
         except Exception:

@@ -7,7 +7,7 @@ from alzgraph.app import data
 
 from .app import create_app
 from .config import ApiConfig
-from .seed import ensure_seeded
+from .seed import ensure_seeded, seed_kegg_version
 from .store import RunStore
 
 log = logging.getLogger("alzgraph.api")
@@ -31,10 +31,16 @@ def build_app(config: ApiConfig, fetch=data.fetch_pinned):
     store = RunStore(config.data_root, remote=remote)
     app = create_app(config, store)
     try:
-        ensure_seeded(store, fetch=fetch, queue=app.state.collect, jobs=app.state.jobs)
+        v1 = ensure_seeded(store, fetch=fetch)
     except Exception as e:
         log.warning("seeding failed (%s: %s); starting without the Alzheimer run",
                     type(e).__name__, e)
+        return app, remote
+    try:
+        seed_kegg_version(store, v1, app.state.collect, app.state.jobs)
+    except Exception as e:
+        log.warning("Alzheimer KEGG v2 seeding failed (%s: %s); v%s stays the default and the "
+                    "next start tries again", type(e).__name__, e, v1.version)
     return app, remote
 
 

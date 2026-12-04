@@ -53,7 +53,8 @@ def backfill_v1_settings(store: RunStore, disease_id: str) -> VersionMeta:
     v1 = store.get(disease_id, 1)
     if v1 is not None and v1.trigger == "seed" and not v1.settings:
         v1 = dataclasses.replace(v1, settings=dict(SEED_SETTINGS))
-        store.save(v1)
+        store.save(v1, push=False)
+        store.push_meta(disease_id, 1)  # the snapshot is unchanged: never pushed again
         logger.info("recorded the release settings of %s v1", disease_id)
     return v1
 
@@ -103,9 +104,7 @@ def seed_discovery(store: RunStore, jobs, meta: VersionMeta) -> None:
         logger.warning("the KEGG seed version %s v%s failed (%s); v%s stays the default",
                        meta.disease_id, meta.version, meta.error, meta.parent)
         return
-    have = [d for d in store.discoveries(meta.disease_id)
-            if d.get("version") == meta.version and d.get("status") != "failed"]
-    if have:
+    if jobs.has_discovery(meta.disease_id, meta.version):
         return
     if jobs.start_unmetered(meta.disease_id, meta.version, Focus()):
         logger.info("started the default discovery on %s v%s (startup seed, outside the "

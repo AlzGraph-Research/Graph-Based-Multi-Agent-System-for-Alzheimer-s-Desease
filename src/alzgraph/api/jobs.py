@@ -81,7 +81,9 @@ class Jobs:
         """Start a discovery outside the public limits (the startup seed's default
         discovery): no session or daily question is spent. It waits for llm_lock (in a
         background thread, or in the caller's with run_sync) and holds it while it runs.
-        Returns False, starting nothing, when no LLM is configured."""
+        Once it holds the lock it starts nothing when the version already has a discovery
+        that did not fail (another start may have run one meanwhile). Returns False,
+        starting nothing, when no LLM is configured."""
         try:
             llm = self.llm_factory() if self.llm_factory else None
         except Exception as e:  # noqa: BLE001 - a bad LLM config only skips this discovery
@@ -93,6 +95,11 @@ class Jobs:
         def body() -> None:
             self.limits.llm_lock.acquire()
             try:
+                if self.has_discovery(disease_id, version):
+                    logger.info("%s v%s already has a discovery; the default one is skipped",
+                                disease_id, version)
+                    self.limits.llm_lock.release()
+                    return
                 doc = self._new_doc(disease_id, version, focus)
                 self.store.save_discovery(doc)
             except BaseException:
@@ -105,6 +112,11 @@ class Jobs:
         else:
             threading.Thread(target=body, name="seed-discovery", daemon=True).start()
         return True
+
+    def has_discovery(self, disease_id: str, version: int) -> bool:
+        """The version has a discovery that did not fail (done, queued or running)."""
+        return any(d.get("version") == version and d.get("status") != "failed"
+                   for d in self.store.discoveries(disease_id))
 
     def _new_doc(self, disease_id: str, version: int, focus: Focus) -> dict:
         meta = self.store.get(disease_id, version)

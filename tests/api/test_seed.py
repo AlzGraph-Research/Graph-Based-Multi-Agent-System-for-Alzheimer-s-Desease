@@ -12,7 +12,6 @@ from alzgraph.api.seed import ensure_seeded
 from alzgraph.api.store import RunStore, seed_alzheimer
 from alzgraph.api.worker import CollectionQueue, ProcessMode
 from alzgraph.discovery import flow as flow_mod
-from alzgraph.pipeline.settings import CollectSettings
 from tests.agents.fakes import FakeLLM
 from tests.conftest import DID
 from tests.pipeline.test_collect import calls, fake_steps  # noqa: F401 - fixtures
@@ -111,17 +110,62 @@ def test_seed_v2_failure_keeps_v1_default_and_retries_once_per_start(
     assert len(store.discoveries(DID)) == 1
 
 
+RELEASE_SETTINGS = {"seed_min_score": 0.5, "max_seeds": 300, "partners_per_seed": 10,
+                    "string_min_score": 700, "include_kegg": False, "papers_per_gene": 5}
+
+
+class RecordingRemote:
+    def __init__(self):
+        self.pushed = []
+
+    def pull(self, root):
+        pass
+
+    def push(self, paths):
+        self.pushed.extend(paths)
+
+
 def test_seed_v1_settings_backfill(tmp_path, snapshot_zip):
-    s = RunStore(tmp_path / "old")
+    remote = RecordingRemote()
+    s = RunStore(tmp_path / "old", remote=remote)
     v1 = seed_alzheimer(s, snapshot_zip, None)
-    assert v1.settings == {**CollectSettings().to_dict(), "include_kegg": False}
+    assert v1.settings == RELEASE_SETTINGS
     # a v1 seeded before settings were recorded has settings {}: corrected in place
-    s.save(replace(v1, settings={}))
+    s.save(replace(v1, settings={}), push=False)
     snap = s.snapshot_path(DID, 1).read_bytes()
+    remote.pushed.clear()
     out = seed_mod.backfill_v1_settings(s, DID)
-    assert out.settings == {**CollectSettings().to_dict(), "include_kegg": False}
+    assert out.settings == RELEASE_SETTINGS
     assert s.get(DID, 1).settings == out.settings
     assert s.snapshot_path(DID, 1).read_bytes() == snap  # never touched
+    assert remote.pushed == [s.version_dir(DID, 1) / "meta.json"]  # only the meta is pushed
     # a v1 with settings is left as it is
-    s.save(replace(out, settings={**out.settings, "max_seeds": 99}))
+    remote.pushed.clear()
+    s.save(replace(out, settings={**out.settings, "max_seeds": 99}), push=False)
     assert seed_mod.backfill_v1_settings(s, DID).settings["max_seeds"] == 99
+    assert remote.pushed == []
+
+
+def test_seed_discovery_skips_when_one_appeared_meanwhile(store, cfg, fake_steps):
+    limits, _, jobs = _parts(store, cfg)
+    meta = store.default_version(DID)
+    store.save_discovery({"id": "x", "disease_id": DID, "disease_name": "Test disease",
+                          "version": meta.version, "status": "done", "created_at": "z"})
+    # called directly (as a second start racing the first would): nothing new is started
+    assert jobs.start_unmetered(DID, meta.version, seed_mod.Focus()) is True
+    assert [d["id"] for d in store.discoveries(DID)] == ["x"]
+    assert not limits.llm_lock.locked()
+
+
+def test_startup_reports_a_failed_kegg_seed_step(cfg, tmp_path, snapshot_zip, monkeypatch, caplog):
+    from alzgraph.api import __main__ as main_mod
+
+    def broken(*a, **k):
+        raise RuntimeError("queue is broken")
+
+    monkeypatch.setattr(main_mod, "seed_kegg_version", broken)
+    app, _ = main_mod.build_app(replace(cfg, data_root=tmp_path / "fresh"),
+                                fetch=lambda url, sha, dest: snapshot_zip)
+    assert "Alzheimer KEGG v2 seeding failed" in caplog.text
+    assert "starting without the Alzheimer run" not in caplog.text
+    assert app.state.store.get(DID, 1).status == "done"

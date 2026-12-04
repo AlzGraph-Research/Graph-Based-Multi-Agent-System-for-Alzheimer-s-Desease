@@ -14,7 +14,6 @@ from typing import Literal, Protocol
 from alzgraph.agents.findings import Findings, load_findings
 from alzgraph.agents.kb import KnowledgeBase
 from alzgraph.io import now_utc
-from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.snapshot import load_snapshot
 
 logger = logging.getLogger(__name__)
@@ -29,8 +28,10 @@ EXTRA_EVIDENCE = "evidence_extra.json"
 # A collection worker process writes the store while the API reads it. On Windows a file
 # that another process has open cannot be replaced for a moment, so retry briefly.
 FILE_RETRIES, FILE_RETRY_S = 20, 0.05
-# the pinned Alzheimer release was built with the default settings but without KEGG
-SEED_SETTINGS = CollectSettings(include_kegg=False).to_dict()
+# the settings the pinned Alzheimer release was built with (no KEGG); pinned, so a change of
+# the current defaults never rewrites what the release recorded
+SEED_SETTINGS = {"seed_min_score": 0.5, "max_seeds": 300, "partners_per_seed": 10,
+                 "string_min_score": 700, "include_kegg": False, "papers_per_gene": 5}
 DISCOVERY_SUMMARY = ("id", "disease_id", "disease_name", "version", "focus", "status",
                      "created_at", "finished_at", "error")
 
@@ -274,6 +275,10 @@ class RunStore:
             self._push(*artifacts, path)
         else:
             self._push(path)
+
+    def push_meta(self, disease_id: str, version: int) -> None:
+        """Push only a version's meta.json (a metadata correction of a done version)."""
+        self._push(self._meta_path(disease_id, version))
 
     def push_version(self, disease_id: str, version: int) -> None:
         """Push a version's meta, events and (when done) snapshot and findings, e.g. after a
