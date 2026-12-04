@@ -123,6 +123,20 @@ describe('Discover', () => {
       keywords: ['lipid'], method: 'sp', exclude_hubs: true, n_candidates: 10, n_cards: 5 } })
   })
 
+  it('keeps at most 10 keywords of at most 60 characters, as the API accepts', async () => {
+    reply = () => new Response(JSON.stringify({ discovery_id: 'abc' }), { status: 202 })
+    renderDiscover()
+    await toFocusStep()
+    const kw = screen.getByLabelText(/Mechanism keywords/)
+    const words = Array.from({ length: 12 }, (_, i) => `k${i}`)
+    fireEvent.change(kw, { target: { value: ['x'.repeat(70), ...words].join(', ') } })
+    fireEvent.keyDown(kw, { key: 'Enter' })
+    fireEvent.click(screen.getByRole('button', { name: /Run agents/ }))
+    expect(await screen.findByText(/STEP 3 OF 3/)).toBeTruthy()
+    const sent = (posted as { focus: { keywords: string[] } }).focus.keywords
+    expect(sent).toEqual(['x'.repeat(60), ...words.slice(0, 9)])
+  })
+
   it('follows the live progress and opens the report when the discovery is done', async () => {
     reply = () => new Response(JSON.stringify({ discovery_id: 'abc' }), { status: 202 })
     renderDiscover()

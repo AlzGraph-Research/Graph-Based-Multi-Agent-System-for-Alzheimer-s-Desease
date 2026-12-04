@@ -206,3 +206,23 @@ def test_sse_keeps_a_real_finished_event(cfg, store):
         {"seq": 1, "type": "finished", "status": "done", "error": None}]})
     c = TestClient(_app(cfg, store, _llm))
     assert [e["seq"] for e in _sse_events(c, "d" * 32)] == [1]
+
+
+@pytest.mark.parametrize("focus", [{"keywords": [f"k{i}" for i in range(11)]},
+                                   {"keywords": ["x" * 61]}])
+def test_discovery_focus_bounds(cfg, store, focus):
+    app = _app(cfg, store, _llm)
+    c = TestClient(app)
+    before = app.state.limits.questions.remaining()
+    assert _start(c, store, **focus).status_code == 422
+    assert app.state.limits.questions.remaining() == before
+
+
+def test_discovery_unknown_method_is_refused_without_spending(cfg, store):
+    app = _app(cfg, store, _llm)
+    c = TestClient(app)
+    before = app.state.limits.questions.remaining()
+    r = _start(c, store, method="nope")
+    assert r.status_code == 400 and "nope" in r.json()["detail"] and "rwr" in r.json()["detail"]
+    assert app.state.limits.questions.remaining() == before
+    assert store.discoveries() == []

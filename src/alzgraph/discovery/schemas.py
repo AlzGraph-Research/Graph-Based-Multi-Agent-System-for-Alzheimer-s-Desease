@@ -1,11 +1,16 @@
 """Input and output models of the discovery flow."""
-from pydantic import BaseModel, Field
+from typing import Annotated
+
+from pydantic import BaseModel, Field, StringConstraints
 
 from alzgraph.agents.schemas import HypothesisCard
 
+MAX_KEYWORDS, MAX_KEYWORD_CHARS = 10, 60
+
 
 class Focus(BaseModel):
-    keywords: list[str] = []
+    keywords: list[Annotated[str, StringConstraints(max_length=MAX_KEYWORD_CHARS)]] = Field(
+        [], max_length=MAX_KEYWORDS)
     method: str | None = None  # None = kb.A.best_gene
     exclude_hubs: bool = False
     n_candidates: int = Field(10, ge=1, le=25)

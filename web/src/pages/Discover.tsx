@@ -179,6 +179,20 @@ function CollectStep({ meta, onDone }: { meta: VersionMeta; onDone: () => void }
   )
 }
 
+/** The API's bounds on the focus keywords (discovery/schemas.py Focus). */
+const MAX_KEYWORDS = 10
+const MAX_KEYWORD_CHARS = 60
+
+/** `keywords` plus the comma-separated words of `raw`: no duplicates (ignoring case), each
+ *  cut to 60 characters, at most 10. */
+function withKeywords(keywords: string[], raw: string): string[] {
+  const out = [...keywords]
+  for (const w of raw.split(',').map((x) => x.trim().slice(0, MAX_KEYWORD_CHARS)).filter(Boolean)) {
+    if (!out.some((k) => k.toLowerCase() === w.toLowerCase())) out.push(w)
+  }
+  return out.slice(0, MAX_KEYWORDS)
+}
+
 function FocusStep({ focus, setFocus, onBack, onStarted }: {
   focus: Focus
   setFocus: (f: Focus) => void
@@ -195,10 +209,7 @@ function FocusStep({ focus, setFocus, onBack, onStarted }: {
 
   const set = (patch: Partial<Focus>) => setFocus({ ...focus, ...patch })
   const addKeywords = (raw: string) => {
-    const words = raw.split(',').map((w) => w.trim()).filter(Boolean)
-    const keywords = [...focus.keywords]
-    for (const w of words) if (!keywords.some((k) => k.toLowerCase() === w.toLowerCase())) keywords.push(w)
-    set({ keywords })
+    set({ keywords: withKeywords(focus.keywords, raw) })
     setDraft('')
   }
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {
@@ -214,8 +225,7 @@ function FocusStep({ focus, setFocus, onBack, onStarted }: {
     setSending(true)
     setRefusal(null)
     // A keyword still being typed counts too.
-    const keywords = draft.trim() ? [...focus.keywords, ...draft.split(',').map((w) => w.trim()).filter(Boolean)]
-                                  : focus.keywords
+    const keywords = draft.trim() ? withKeywords(focus.keywords, draft) : focus.keywords
     try {
       const reply = await api.post<DiscoverReply>('/discoveries', {
         disease_id: run.diseaseId, version: run.version, focus: { ...focus, keywords },

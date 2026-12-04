@@ -49,6 +49,11 @@ def build_router() -> APIRouter:
         sid = _session_id(x_session_id)
         state = request.app.state
         _done(state.store, body.disease_id, body.version)
+        methods = state.store.kb(body.disease_id, body.version).A.gs
+        if body.focus.method is not None and body.focus.method not in methods:
+            # refused before admission: no question is spent on a run that cannot start
+            raise HTTPException(400, f"Unknown ranking method {body.focus.method[:40]!r}; "
+                                     f"choose one of {', '.join(sorted(methods))}.")
         out = state.jobs.start_discovery(body.disease_id, body.version, body.focus,
                                          state.sessions.get(sid))
         if out["status"] == "accepted":
