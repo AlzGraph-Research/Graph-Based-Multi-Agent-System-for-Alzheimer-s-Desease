@@ -119,6 +119,23 @@ describe('RunProvider live run', () => {
     expect(FakeEventSource.instances).toHaveLength(1)
   })
 
+  it('shows the last running agent of a failed run as failed', async () => {
+    runs = [{ disease_id: 'D1', disease_name: 'Disease one', default_version: null,
+              versions: [{ ...version(1, 'failed'), trigger: 'user' }] }]
+    render(
+      <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+        <RunProvider><LiveProbe /></RunProvider>
+      </MemoryRouter>,
+    )
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    const es = FakeEventSource.instances[0]
+    act(() => es.emit('agent', { seq: 1, type: 'agent', agent: 'opentargets', status: 'running',
+                                 message: 'collecting', counts: {} }))
+    act(() => es.emit('finished', { seq: 2, type: 'finished', status: 'failed',
+                                    error: 'interrupted by a server restart' }))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('failed|failed|failed'))
+  })
+
   it("polls the runs while another version collects, e.g. the Orchestrator's automatic follow-up", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true })
     try {

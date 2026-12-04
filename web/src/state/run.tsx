@@ -42,6 +42,12 @@ function liveRun(meta: VersionMeta, events: CollectEvent[], done: boolean,
     if (e.type === 'agent') agents[e.agent] = e.status
     status = e.type === 'finished' ? e.status : 'running'
   }
+  // a failed run stopped its running agent: never leave it spinning
+  if (status === 'failed') {
+    for (const [a, s] of Object.entries(agents)) {
+      if (s === 'running') agents[a as AgentName] = 'failed'
+    }
+  }
   return { events, agents, status, done, error }
 }
 
