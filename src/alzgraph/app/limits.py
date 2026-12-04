@@ -69,10 +69,10 @@ class Admission:
 
 
 class AgentGate:
-    def __init__(self, daily: DailyCounter, session_limit: int):
+    def __init__(self, daily: DailyCounter, session_limit: int, lock=None):
         self.daily = daily
         self.session_limit = session_limit
-        self._run_lock = threading.Lock()
+        self._run_lock = lock if lock is not None else threading.Lock()
 
     def session_remaining(self, session: MutableMapping) -> int:
         return max(0, self.session_limit - int(session.get("questions_used", 0)))

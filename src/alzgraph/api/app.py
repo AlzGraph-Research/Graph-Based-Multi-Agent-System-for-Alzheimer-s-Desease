@@ -1,10 +1,13 @@
 """FastAPI application factory for the web platform."""
+import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 
 from .config import ApiConfig
+from .limits import Limits
+from .routes_ask import build_router as ask_router
 from .routes_runs import build_router as runs_router
 from .store import RunStore
 
@@ -23,14 +26,23 @@ def _spa(app: FastAPI, static: Path) -> None:
         return FileResponse(index)
 
 
+def _default_llm_factory():
+    if not os.environ.get("LLM_API_KEY"):
+        return None
+    from alzgraph.agents.llm import OpenAILLM
+    return OpenAILLM()
+
+
 def create_app(config: ApiConfig, store: RunStore | None = None, llm_factory=None,
                jobs=None) -> FastAPI:
     app = FastAPI(title="alzgraph")
     app.state.config = config
     app.state.store = store if store is not None else RunStore(config.data_root)
-    app.state.llm_factory = llm_factory
+    app.state.llm_factory = llm_factory if llm_factory is not None else _default_llm_factory
     app.state.jobs = jobs
+    app.state.limits = Limits(app.state.store, config)
     app.include_router(runs_router())
+    app.include_router(ask_router())
     if config.static_dir is not None and (Path(config.static_dir) / "index.html").exists():
         _spa(app, Path(config.static_dir))
     return app
