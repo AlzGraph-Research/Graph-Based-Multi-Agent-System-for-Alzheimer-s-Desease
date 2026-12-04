@@ -231,6 +231,14 @@ def build_router() -> APIRouter:
         return EventSourceResponse(event_stream(fetch, finished, last,
                                                 disconnected=request.is_disconnected))
 
+    @r.get("/runs/{did}/v/{n}/trace")
+    def trace(request: Request, did: str, n: int):
+        """A version's stored events as one JSON list (not a stream): how a finished
+        version was built, the Orchestrator's decisions included."""
+        store = request.app.state.store
+        meta = _version(store, did, n)
+        return serialize.clean(_with_finished(store.events(did, n), meta))
+
     @r.get("/queue")
     def queue(request: Request):
         return request.app.state.collect.rows()

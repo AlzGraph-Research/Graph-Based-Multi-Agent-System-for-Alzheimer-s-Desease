@@ -120,6 +120,22 @@ def test_events_stream_ends_for_interrupted_version(store, c):
                              "seq": 2}
 
 
+def test_trace_returns_a_finished_versions_stored_events(store, c):
+    meta = store.new_version(NEW, "Huntington disease", {}, None, "user")
+    decision = {"type": "decision", "action": "fetch_more", "agent": "string",
+                "params": {"partners_per_seed": 20}, "reason": "sparse", "accepted": True}
+    store.append_event(NEW, meta.version, decision)
+    store.append_event(NEW, meta.version, {"type": "child", "version": 2})
+    store.append_event(NEW, meta.version, {"type": "finished", "status": "done", "error": None})
+    meta.status = "done"
+    store.save(meta)
+    r = c.get(f"/api/runs/{NEW}/v/{meta.version}/trace")
+    assert r.status_code == 200
+    assert r.json() == [{**decision, "seq": 1}, {"type": "child", "version": 2, "seq": 2},
+                        {"type": "finished", "status": "done", "error": None, "seq": 3}]
+    assert c.get(f"/api/runs/{NEW}/v/9/trace").status_code == 404
+
+
 def test_events_unknown_version_404(c):
     assert c.get(f"/api/runs/{DID}/v/9/events").status_code == 404
 
