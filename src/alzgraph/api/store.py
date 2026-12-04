@@ -5,7 +5,7 @@ import os
 import shutil
 import threading
 from collections import OrderedDict
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Literal, Protocol
 
@@ -43,6 +43,7 @@ class VersionMeta:
     counts: dict | None = None
     best_auroc: float | None = None
     error: str | None = None
+    gates: list[dict] = field(default_factory=list)
 
     def to_dict(self) -> dict:
         return asdict(self)

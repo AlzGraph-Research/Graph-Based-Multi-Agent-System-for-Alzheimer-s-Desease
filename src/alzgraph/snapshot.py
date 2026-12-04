@@ -48,7 +48,9 @@ def _dumps(obj):
     return json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def export_snapshot(work, out_dir):
+def export_snapshot(work, out_dir, G=None, A=None):
+    """Write a snapshot zip of `work`. G and A may be passed when the caller already built
+    the graph and ran the analysis from the same source files (saves a second analysis)."""
     work, out_dir = Path(work), Path(out_dir)
     for name in SOURCES:
         if not (work / f"{name}.json").exists():
@@ -60,8 +62,10 @@ def export_snapshot(work, out_dir):
     src = {n: json.loads(raw[n].decode("utf-8")) for n in SOURCES}
     ot = src["opentargets"]
 
-    G = build_graph(src["opentargets"], src["string"], src["reactome"], src["pubmed_counts"])
-    A = analyze(G)
+    if G is None:
+        G = build_graph(src["opentargets"], src["string"], src["reactome"], src["pubmed_counts"])
+    if A is None:
+        A = analyze(G)
     analysis = _jsonable({
         "summary": A.summary, "best_gene": A.best_gene, "best_pw": A.best_pw,
         "top_genes": A.top_genes, "top_pw": A.top_pw, "rank_dn": A.rank_dn,
