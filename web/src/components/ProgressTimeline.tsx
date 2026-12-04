@@ -1,10 +1,10 @@
 import type { DiscoveryEvent, FinishedEvent, StepEvent } from '@/api/types'
 import { cn } from '@/lib/utils'
 
-type State = 'waiting' | 'running' | 'done' | 'failed' | 'skipped'
+type State = 'waiting' | 'running' | 'done' | 'failed' | 'skipped' | 'stopped'
 
 const GLYPH: Record<State, string> = {
-  waiting: '○', running: '◐', done: '●', failed: '✕', skipped: '–',
+  waiting: '○', running: '◐', done: '●', failed: '✕', skipped: '–', stopped: '◑',
 }
 
 /** The steps of discovery/flow.py, in order. "decide" only happens when a gate fails. */
@@ -56,11 +56,13 @@ export function ProgressTimeline({ events }: { events: DiscoveryEvent[] }) {
   const rows = STEPS.filter((s) => s.step !== 'decide' || last.has('decide')).map((s) => {
     const e = last.get(s.step)
     let state: State = e ? (e.status === 'done' ? 'done' : 'running') : 'waiting'
-    if (finished && state === 'running') state = 'failed'
+    // Still running at the end: a failed job failed here; a done job stopped at the budget limit.
+    if (finished && state === 'running') state = finished.status === 'done' ? 'stopped' : 'failed'
     if (finished && state === 'waiting') state = 'skipped'
     const text = state === 'done' ? doneText(s.step, e!.detail)
       : state === 'running' ? s.doing
       : state === 'failed' ? 'Stopped here.'
+      : state === 'stopped' ? 'Stopped at the budget limit.'
       : state === 'skipped' ? 'Not needed.' : ''
     return { ...s, state, text }
   })
@@ -78,7 +80,7 @@ export function ProgressTimeline({ events }: { events: DiscoveryEvent[] }) {
                   className={cn('text-center', r.state === 'done' && 'text-ok',
                                 r.state === 'running' && 'animate-pulse text-primary',
                                 r.state === 'failed' && 'text-destructive',
-                                (r.state === 'waiting' || r.state === 'skipped') && 'text-ink-muted')}>
+                                (r.state === 'waiting' || r.state === 'skipped' || r.state === 'stopped') && 'text-ink-muted')}>
               {GLYPH[r.state]}
             </span>
             <span className={cn('font-medium', r.state === 'waiting' || r.state === 'skipped' ? 'text-ink-muted' : 'text-ink')}>

@@ -4,18 +4,11 @@ import { useApi } from '@/api/useApi'
 import { ExternalLink } from '@/components/ExternalLink'
 import { Notice } from '@/components/Notice'
 import {
-  fmt, fmtP, isReactome, openTargetsUrl, pubmedUrl, reactomeUrl, RETRIEVED_LABEL,
+  fmt, fmtP, GENE_METHOD_NAMES, isReactome, openTargetsUrl, pubmedUrl, reactomeUrl, RETRIEVED_LABEL,
 } from '@/lib/format'
 import { useRun } from '@/state/run'
 
 export type Selection = { kind: 'gene' | 'pathway'; id: string }
-
-const GENE_METHODS: Record<string, string> = {
-  rwr: 'Random walk with restart',
-  rwr_degnorm: 'Random walk, degree-normalised',
-  sp: 'Shortest paths to seeds',
-  aa: 'Adamic-Adar link prediction',
-}
 
 const PATHWAY_METHODS: Record<string, string> = {
   rwr_mass: 'Random-walk mass',
@@ -112,7 +105,7 @@ function GeneView({ d, onSelect }: { d: GeneDetail; onSelect: (s: Selection) => 
           <tbody>
             {Object.entries(d.scores).map(([m, s]) => (
               <tr key={m}>
-                <td>{GENE_METHODS[m] ?? m}</td>
+                <td>{GENE_METHOD_NAMES[m] ?? m}</td>
                 <td className="num">{fmt(s.score)}</td>
                 <td className="num">{s.rank ?? '–'}</td>
               </tr>

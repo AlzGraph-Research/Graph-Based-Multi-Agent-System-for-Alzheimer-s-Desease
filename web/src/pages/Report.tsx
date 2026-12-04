@@ -14,6 +14,11 @@ import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
 /** One explained report of a discovery, in the journal style with a sticky contents column. */
 export function Report() {
   const { discoveryId = '' } = useParams()
+  // Keyed by id: another report starts empty instead of showing the previous one meanwhile.
+  return <ReportFor key={discoveryId} discoveryId={discoveryId} />
+}
+
+function ReportFor({ discoveryId }: { discoveryId: string }) {
   const { search } = useLocation()
   const [reload, setReload] = useState(0)
   const path = `/discoveries/${encodeURIComponent(discoveryId)}${reload ? `?r=${reload}` : ''}`
@@ -74,8 +79,11 @@ function ReportView({ doc, report, back }: { doc: DiscoveryDoc; report: ReportDo
       .map((i) => [i.pmid, i.n])), [report])
   const f = report.focus
   const used = (doc.result?.candidates as { method?: string } | undefined)?.method ?? f.method
-  const method = used ? `${GENE_METHOD_NAMES[used] ?? used}${f.method ? '' : ' (best by evaluation)'}`
-                      : 'best by evaluation'
+  // Without a chosen method the flow starts from the best one by evaluation; only an
+  // Orchestrator rerank changes it afterwards.
+  const reranked = doc.result?.decision?.action === 'rerank_degree_normalised'
+  const why = reranked ? ' (chosen by the Orchestrator)' : f.method ? '' : ' (best by evaluation)'
+  const method = used ? `${GENE_METHOD_NAMES[used] ?? used}${why}` : 'best by evaluation'
   const nCards = doc.result?.cards.length
 
   return (
