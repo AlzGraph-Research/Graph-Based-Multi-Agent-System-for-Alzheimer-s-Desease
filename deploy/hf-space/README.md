@@ -25,6 +25,9 @@ to build the repository's `Dockerfile` and route traffic to port 7860.
   commit every 10 seconds at most, and once more on shutdown. Push errors are logged and
   retried; they never fail a request.
 - The dataset is created **private**. It holds KEGG data, which must never be made public.
+  If the dataset exists but is not private, the app refuses to push to it and logs an error.
+- Create the dataset as **private before the first start**. If the startup pull fails, the app
+  reseeds locally and its later pushes can overwrite the remote copies of those files.
 
 ## Secrets
 

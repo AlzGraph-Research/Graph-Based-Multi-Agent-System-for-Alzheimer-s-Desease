@@ -1,5 +1,6 @@
 """HFDatasetRemote against a fake HfApi (no network)."""
 import logging
+from types import SimpleNamespace
 
 import pytest
 
@@ -8,10 +9,15 @@ from alzgraph.api.store import RunStore
 
 
 class FakeApi:
-    def __init__(self, fail=False):
+    def __init__(self, fail=False, private=True):
         self.fail = fail
+        self.private = private
         self.repos = []
         self.commits = []
+
+    def repo_info(self, repo_id, repo_type=None):
+        assert repo_type == "dataset"
+        return SimpleNamespace(private=self.private)
 
     def create_repo(self, repo_id, **kw):
         self.repos.append((repo_id, kw))
@@ -123,3 +129,61 @@ def test_store_writes_go_through_the_remote(tmp_path):
     store.incr("runs", "2026-12-04")
     rem.close()
     assert [c[1] for c in api.commits] == [["counters.json"]]
+
+
+def test_public_dataset_is_refused(root, caplog):
+    api = FakeApi(private=False)
+    rem = _remote(api, root)
+    rem.push([root / "a.json"])
+    with caplog.at_level(logging.ERROR):
+        rem.flush()
+        rem.flush()
+    assert api.commits == []
+    assert caplog.text.count("not private") == 1
+    api.private = True
+    rem.close()
+    assert api.commits[0][1] == ["a.json"]
+
+
+def test_flush_before_pull_keeps_pending(root):
+    api = FakeApi()
+    rem = HFDatasetRemote("org/ds", "tok", api=api, interval=3600, download=lambda **kw: None)
+    rem.push([root / "a.json"])
+    rem.flush()
+    rem.pull(root)
+    rem.close()
+    assert api.commits[0][1] == ["a.json"]
+
+
+def test_unreadable_file_is_retried(root):
+    api = FakeApi()
+    rem = _remote(api, root)
+    missing = root / "later.json"
+    rem.push([missing, root / "a.json"])
+    rem.flush()
+    assert api.commits[0][1] == ["a.json"]
+    missing.write_text("{}", encoding="utf-8")
+    rem.close()
+    assert api.commits[1][1] == ["later.json"]
+
+
+def test_background_thread_survives_a_crashing_flush(root, monkeypatch):
+    import time
+    api = FakeApi()
+    rem = HFDatasetRemote("org/ds", "tok", api=api, interval=0.02, download=lambda **kw: None)
+    rem.pull(root)
+    real, crashes = rem.flush, []
+
+    def flaky():
+        if len(crashes) < 2:
+            crashes.append(1)
+            raise RuntimeError("boom")
+        real()
+    monkeypatch.setattr(rem, "flush", flaky)
+    rem.push([root / "a.json"])
+    deadline = time.time() + 5
+    while not api.commits and time.time() < deadline:
+        time.sleep(0.02)
+    assert rem._thread.is_alive() and api.commits
+    monkeypatch.undo()
+    rem.close()

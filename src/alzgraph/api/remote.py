@@ -27,6 +27,7 @@ class HFDatasetRemote:
         self._lock = threading.Lock()
         self._flush_lock = threading.Lock()
         self._repo_ready = False
+        self._refusal_logged = False
         self._stop = threading.Event()
         self._closed = False
         self._thread = threading.Thread(target=self._loop, name="hf-dataset-push", daemon=True)
@@ -51,36 +52,69 @@ class HFDatasetRemote:
     # -- flushing -----------------------------------------------------------------
     def _loop(self) -> None:
         while not self._stop.wait(self._interval):
-            self.flush()
+            try:
+                self.flush()
+            except Exception:
+                log.exception("HF dataset flush crashed; will retry")
+
+    def _requeue(self, paths) -> None:
+        with self._lock:
+            self._pending.update(paths)
+
+    def _ensure_private_repo(self) -> bool:
+        """Create the dataset private if missing; refuse to sync to a non-private one."""
+        if self._repo_ready:
+            return True
+        self._api.create_repo(self.repo_id, repo_type="dataset", private=True, exist_ok=True)
+        if self._api.repo_info(self.repo_id, repo_type="dataset").private is not True:
+            if not self._refusal_logged:
+                log.error("HF dataset %s is not private; refusing to push (it holds KEGG "
+                          "data). Make it private to enable sync.", self.repo_id)
+                self._refusal_logged = True
+            return False
+        self._repo_ready = True
+        return True
 
     def flush(self) -> None:
         from huggingface_hub import CommitOperationAdd
         with self._flush_lock:
+            if self._root is None:
+                return
             with self._lock:
                 batch, self._pending = self._pending, set()
-            if not batch or self._root is None:
+            if not batch:
                 return
-            ops = []
+            try:
+                if not self._ensure_private_repo():
+                    self._requeue(batch)
+                    return
+            except Exception as e:
+                log.warning("HF dataset check failed (%s: %s); will retry", type(e).__name__, e)
+                self._requeue(batch)
+                return
+            ops, sent = [], []
             for p in sorted(batch):
                 try:
                     rel = p.resolve().relative_to(self._root.resolve()).as_posix()
+                except ValueError:
+                    log.warning("HF dataset push skips %s (outside the store root)", p)
+                    continue
+                try:
                     ops.append(CommitOperationAdd(path_in_repo=rel,
                                                   path_or_fileobj=p.read_bytes()))
-                except (ValueError, OSError) as e:
-                    log.warning("HF dataset push skips %s (%s)", p, type(e).__name__)
+                    sent.append(p)
+                except OSError as e:
+                    log.warning("HF dataset push cannot read %s (%s); will retry", p,
+                                type(e).__name__)
+                    self._requeue([p])
             if not ops:
                 return
             try:
-                if not self._repo_ready:
-                    self._api.create_repo(self.repo_id, repo_type="dataset", private=True,
-                                          exist_ok=True)
-                    self._repo_ready = True
                 self._api.create_commit(self.repo_id, ops, repo_type="dataset",
                                         commit_message=f"Update {len(ops)} file(s)")
             except Exception as e:
                 log.warning("HF dataset push failed (%s: %s); will retry", type(e).__name__, e)
-                with self._lock:
-                    self._pending.update(batch)
+                self._requeue(sent)
 
     def close(self) -> None:
         with self._lock:
