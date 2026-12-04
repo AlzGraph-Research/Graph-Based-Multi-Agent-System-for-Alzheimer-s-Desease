@@ -86,6 +86,15 @@ a short PubMed query that could find it.
 - literature_query: null unless the verdict is need_more_evidence.
 """
 
+_ABSTRACT = _RULES + """
+Your job now: write the abstract of a discovery report (Abstract) from the focus, the candidate \
+genes and the accepted hypothesis cards given in the user message. Do not add facts from elsewhere.
+- Summarise the focus, the candidates and the accepted hypotheses in 120-200 words of plain \
+academic English.
+- State clearly that these are in-silico hypotheses and mention the main uncertainty.
+- List in cited_pmids only PMIDs you actually cite from the accepted cards.
+"""
+
 
 @dataclass(frozen=True)
 class Prompts:
@@ -95,6 +104,7 @@ class Prompts:
     hypothesis: str
     critic: str
     refusal: str
+    abstract: str
 
 
 def _fill(text: str, disease: str, disease_id: str) -> str:
@@ -108,7 +118,7 @@ def for_disease(disease: str, disease_id: str = ALZHEIMER_ID) -> Prompts:
         return _fill(t, disease, disease_id)
     return Prompts(plan=f(_ORCHESTRATOR_PLAN), gate=f(_ORCHESTRATOR_GATE),
                    answer=f(_ORCHESTRATOR_ANSWER), hypothesis=f(_HYPOTHESIS),
-                   critic=f(_CRITIC), refusal=f(_REFUSAL))
+                   critic=f(_CRITIC), refusal=f(_REFUSAL), abstract=f(_ABSTRACT))
 
 
 _ALZ = for_disease(ALZHEIMER)

@@ -54,3 +54,8 @@ class CriticVerdict(BaseModel):
 class FinalAnswer(BaseModel):
     answer: str
     cited_pmids: list[str]
+
+
+class Abstract(BaseModel):
+    text: str
+    cited_pmids: list[str]
