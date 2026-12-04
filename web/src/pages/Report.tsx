@@ -6,7 +6,7 @@ import { useEventStream } from '@/api/sse'
 import { useApi } from '@/api/useApi'
 import { Notice } from '@/components/Notice'
 import { ProgressTimeline } from '@/components/ProgressTimeline'
-import { swapGraphsForImages } from '@/components/CytoGraph'
+import { usePrintSwap } from '@/components/CytoGraph'
 import { Blocks } from '@/components/report/Blocks'
 import { sectionAnchor } from '@/components/report/anchors'
 import { Toc } from '@/components/report/Toc'
@@ -85,15 +85,7 @@ function ReportView({ doc, report, back }: { doc: DiscoveryDoc; report: ReportDo
   const reranked = doc.result?.decision?.action === 'rerank_degree_normalised'
   const why = reranked ? ' (chosen by the Orchestrator)' : f.method ? '' : ' (best by evaluation)'
   const method = used ? `${GENE_METHOD_NAMES[used] ?? used}${why}` : 'best by evaluation'
-  // Graphs become images while the page prints, whether by the button or by Ctrl+P.
-  useEffect(() => {
-    let restore: (() => void) | null = null
-    const before = () => { restore ??= swapGraphsForImages() }
-    const after = () => { restore?.(); restore = null }
-    window.addEventListener('beforeprint', before)
-    window.addEventListener('afterprint', after)
-    return () => { window.removeEventListener('beforeprint', before); after() }
-  }, [])
+  usePrintSwap()
   const nCards = doc.result?.cards.length
 
   return (
@@ -140,7 +132,6 @@ function ReportView({ doc, report, back }: { doc: DiscoveryDoc; report: ReportDo
             <Blocks blocks={s.blocks} refs={refs} bullets={s.id === 'limitations'} />
           </section>
         ))}
-        <footer className="print-footer">{report.in_silico || IN_SILICO_LINE}</footer>
       </article>
     </div>
   )

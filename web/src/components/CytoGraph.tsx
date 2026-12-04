@@ -62,6 +62,18 @@ export function swapGraphsForImages(): () => void {
   return () => undo.forEach((f) => f())
 }
 
+/** While the page prints (the button or Ctrl+P), show the graphs as images. */
+export function usePrintSwap() {
+  useEffect(() => {
+    let restore: (() => void) | null = null
+    const before = () => { restore ??= swapGraphsForImages() }
+    const after = () => { restore?.(); restore = null }
+    window.addEventListener('beforeprint', before)
+    window.addEventListener('afterprint', after)
+    return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); after() }
+  }, [])
+}
+
 /** Start every node on a circle in the order the API sent them, so `cose` (with
  *  `randomize: false`) lays out the same graph the same way every time. */
 function elementsOf(g: Cytoscape, centre?: string): cytoscape.ElementDefinition[] {

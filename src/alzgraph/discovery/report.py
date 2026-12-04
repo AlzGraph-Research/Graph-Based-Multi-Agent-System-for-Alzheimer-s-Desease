@@ -53,6 +53,7 @@ def version_rows(versions: list[VersionMeta]) -> list[dict]:
                      "changed": ", ".join(f"{k}={old}→{new}"
                                           for k, (old, new) in sorted(v.changed.items())),
                      "nodes": c.get("nodes"), "edges": c.get("edges"), "seeds": c.get("seeds"),
+                     "changes": {k: list(v) for k, v in v.changed.items()},
                      "best_auroc": v.best_auroc, "status": v.status, "counts": v.counts,
                      "created_at": v.created_at})
     return rows

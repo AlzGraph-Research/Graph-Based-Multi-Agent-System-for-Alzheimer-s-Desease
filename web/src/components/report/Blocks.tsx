@@ -217,7 +217,7 @@ function References({ b }: { b: ReferencesBlock }) {
             <span className="font-serif text-[0.95rem]">{r.title}</span>
             {r.journal && <i className="text-ink-muted"> {r.journal}.</i>}
             {r.year && <span className="text-ink-muted"> ({r.year}).</span>}{' '}
-            <ExternalLink href={pubmedUrl(r.pmid)} className="whitespace-nowrap">PMID: {r.pmid} ↗</ExternalLink>
+            <ExternalLink href={pubmedUrl(r.pmid)} className="whitespace-nowrap">PMID: {r.pmid}<span className="print:hidden"> ↗</span></ExternalLink>
           </span>
         </li>
       ))}

@@ -65,7 +65,8 @@ def build_router() -> APIRouter:
     def versions(request: Request, did: str):
         store = request.app.state.store
         _disease(store, did)
-        return serialize.clean(version_rows(store.versions(did))[::-1])
+        return serialize.clean(sorted(version_rows(store.versions(did)),
+                                            key=lambda r: -r["version"]))
 
     @r.get("/runs/{did}/v/{n}")
     def version(request: Request, did: str, n: int):
