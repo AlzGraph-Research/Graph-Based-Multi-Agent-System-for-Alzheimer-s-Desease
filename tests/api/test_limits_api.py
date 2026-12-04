@@ -33,3 +33,21 @@ def test_limits_wiring(tmp_path, cfg):
     assert lim.questions.remaining() == cfg.daily_limit
     assert lim.runs.remaining() == cfg.daily_runs
     assert lim.gate._run_lock is lim.llm_lock
+
+
+def test_unreadable_counters_fail_closed_and_are_never_overwritten(tmp_path, caplog):
+    store = RunStore(tmp_path)
+    StoreDailyCounter(store, "questions", 5).take()
+    path = tmp_path / "counters.json"
+    path.write_text('{"questions": {"2026-', encoding="utf-8")  # a torn write
+    c = StoreDailyCounter(store, "questions", 5)
+    with caplog.at_level("WARNING"):
+        assert c.remaining() == 0 and c.take() is False
+    assert "counters.json" in caplog.text
+    assert path.read_text(encoding="utf-8") == '{"questions": {"2026-'
+
+
+def test_counters_of_the_wrong_shape_fail_closed(tmp_path):
+    (tmp_path / "counters.json").write_text('{"questions": 3}', encoding="utf-8")
+    c = StoreDailyCounter(RunStore(tmp_path), "questions", 5)
+    assert c.remaining() == 0 and c.take() is False

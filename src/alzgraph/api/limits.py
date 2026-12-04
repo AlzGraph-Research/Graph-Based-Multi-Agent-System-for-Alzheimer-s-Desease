@@ -1,11 +1,14 @@
 """Persistent cost limits shared by chat and discovery."""
+import logging
 import threading
 from datetime import datetime, timezone
 
 from alzgraph.app.limits import AgentGate
 
 from .config import ApiConfig
-from .store import RunStore
+from .store import CountersUnreadable, RunStore
+
+logger = logging.getLogger(__name__)
 
 
 class StoreDailyCounter:
@@ -22,16 +25,29 @@ class StoreDailyCounter:
     def _day(self) -> str:
         return self._clock().astimezone(timezone.utc).date().isoformat()
 
+    def _used(self, day: str) -> int:
+        """Today's count; the limit (so nothing is left) when the counters cannot be read:
+        an unreadable file must never reset the limits."""
+        try:
+            return self._store.counter(self._name, day)
+        except CountersUnreadable as e:
+            logger.warning("%s; the %s limit counts as reached", e, self._name)
+            return self._limit
+
     def remaining(self) -> int:
         with self._lock:
-            return max(0, self._limit - self._store.counter(self._name, self._day()))
+            return max(0, self._limit - self._used(self._day()))
 
     def take(self) -> bool:
         with self._lock:  # check and increment as one step
             day = self._day()
-            if self._store.counter(self._name, day) >= self._limit:
+            if self._used(day) >= self._limit:
                 return False
-            self._store.incr(self._name, day)
+            try:
+                self._store.incr(self._name, day)
+            except CountersUnreadable as e:  # became unreadable since the check
+                logger.warning("%s; the %s limit counts as reached", e, self._name)
+                return False
             return True
 
 

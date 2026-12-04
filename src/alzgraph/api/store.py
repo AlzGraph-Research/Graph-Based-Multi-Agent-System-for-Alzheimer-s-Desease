@@ -96,6 +96,11 @@ def _parse_events(text: str) -> list[dict]:
     return out
 
 
+class CountersUnreadable(Exception):
+    """counters.json exists but cannot be read; the limits fail closed and it is never
+    overwritten."""
+
+
 class ExtraEvidenceUnreadable(Exception):
     """A version's evidence_extra.json exists but cannot be read; it is never overwritten."""
 
@@ -451,14 +456,28 @@ class RunStore:
     def _counters_path(self) -> Path:
         return self.root / "counters.json"
 
+    def _counters(self) -> dict:
+        """The counters file, {} when there is none yet. Raises CountersUnreadable for a file
+        that exists but is not {name: {day: int}}: it is never overwritten."""
+        path = self._counters_path
+        if not path.exists():
+            return {}
+        data = self._read_json(path)
+        if not isinstance(data, dict) or not all(
+                isinstance(days, dict) and all(isinstance(n, int) for n in days.values())
+                for days in data.values()):
+            raise CountersUnreadable(f"{path} is not a {{name: {{day: count}}}} JSON object")
+        return data
+
     def counter(self, name: str, day: str) -> int:
-        data = self._read_json(self._counters_path) or {}
-        return int(data.get(name, {}).get(day, 0))
+        """Raises CountersUnreadable when the counters file cannot be read."""
+        return int(self._counters().get(name, {}).get(day, 0))
 
     def incr(self, name: str, day: str) -> int:
+        """Raises CountersUnreadable (and writes nothing) when the file cannot be read."""
         path = self._counters_path
         with self._lock(path):
-            data = self._read_json(path) or {}
+            data = self._counters()
             n = int(data.get(name, {}).get(day, 0)) + 1
             data.setdefault(name, {})[day] = n
             self._write_json(path, data)
