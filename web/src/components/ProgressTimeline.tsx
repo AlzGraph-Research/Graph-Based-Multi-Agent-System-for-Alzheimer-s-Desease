@@ -1,4 +1,5 @@
 import type { DiscoveryEvent, FinishedEvent, StepEvent } from '@/api/types'
+import { ACTIONS } from '@/lib/format'
 import { cn } from '@/lib/utils'
 
 type State = 'waiting' | 'running' | 'done' | 'failed' | 'skipped' | 'stopped'
@@ -20,14 +21,6 @@ const STEPS: { step: string; label: string; doing: string }[] = [
   { step: 'abstract', label: 'Write the abstract',
     doing: 'The Orchestrator summarises the accepted hypotheses.' },
 ]
-
-const ACTIONS: Record<string, string> = {
-  accept: 'keep the ranking',
-  rerank_degree_normalised: 'rerank with degree-normalised RWR',
-  exclude_hubs: 'exclude hub genes',
-  fetch_more_literature: 'fetch more literature',
-  answer_with_caveat: 'continue with a caveat',
-}
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`
 

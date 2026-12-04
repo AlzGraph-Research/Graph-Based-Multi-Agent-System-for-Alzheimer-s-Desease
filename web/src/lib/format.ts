@@ -41,3 +41,12 @@ export const pubmedUrl = (pmid: string) =>
 
 /** Reactome stable ids look like R-HSA-123456; KEGG ids get no link yet. */
 export const isReactome = (id: string) => /^R-[A-Z]{3}-\d+$/.test(id)
+
+/** Readable wording of the Orchestrator's gate decisions. */
+export const ACTIONS: Record<string, string> = {
+  accept: 'keep the ranking',
+  rerank_degree_normalised: 'rerank with degree-normalised RWR',
+  exclude_hubs: 'exclude hub genes',
+  fetch_more_literature: 'fetch more literature',
+  answer_with_caveat: 'continue with a caveat',
+}

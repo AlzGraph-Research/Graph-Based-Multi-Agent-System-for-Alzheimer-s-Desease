@@ -10,6 +10,7 @@ import { JournalTable, type Column } from '@/components/JournalTable'
 import { fmt, pubmedUrl, RETRIEVED_LABEL } from '@/lib/format'
 import { refAnchor } from './anchors'
 import { citeSegments } from './citations'
+import { PmidText } from './PmidText'
 
 type Refs = Record<string, number>
 
@@ -120,14 +121,24 @@ function ReportFigure({ b }: { b: FigureBlock }) {
   )
 }
 
-function Card({ b, n, literature }: { b: CardBlock; n: number; literature?: LiteratureBlock }) {
+/** One hypothesis card. With `linkPmids` (the chat), PMIDs are plain PubMed links instead of
+ *  numbered superscripts, and `idPrefix` keeps the ids unique when several cards are on a page. */
+export function Card({ b, n, literature, linkPmids = false, idPrefix = 'hypothesis' }: {
+  b: CardBlock
+  n: number
+  literature?: LiteratureBlock
+  linkPmids?: boolean
+  idPrefix?: string
+}) {
   const c = b.card
+  const text = (t: string, cites?: string[]) => linkPmids
+    ? <PmidText text={t} cites={cites} /> : <Cited text={t} refs={b.ref_numbers} cites={cites} />
   return (
-    <section id={`hypothesis-${n}`} aria-labelledby={`hypothesis-${n}-gene`}
+    <section id={`${idPrefix}-${n}`} aria-labelledby={`${idPrefix}-${n}-gene`}
              className="hypothesis-card my-6 border border-rule bg-white">
       <header className="flex items-baseline gap-3 border-b border-rule bg-panel px-5 py-2.5">
         <span className="text-[0.68rem] font-medium tracking-[0.08em] text-ink-muted">HYPOTHESIS {n}</span>
-        <h3 id={`hypothesis-${n}-gene`} className="font-serif text-[1.25rem] leading-tight font-semibold">
+        <h3 id={`${idPrefix}-${n}-gene`} className="font-serif text-[1.25rem] leading-tight font-semibold">
           {c.gene}
         </h3>
       </header>
@@ -138,7 +149,7 @@ function Card({ b, n, literature }: { b: CardBlock; n: number; literature?: Lite
             <b className="font-semibold">{c.chain.join(' → ')}</b>
           </p>
         )}
-        <p className="prose-serif mt-2"><Cited text={c.rationale} refs={b.ref_numbers} /></p>
+        <p className="prose-serif mt-2">{text(c.rationale)}</p>
         {c.graph_evidence.length > 0 && (
           <CardPart title="Graph evidence">
             <ul className="list-disc space-y-0.5 pl-5 text-[0.84rem]">
@@ -150,7 +161,7 @@ function Card({ b, n, literature }: { b: CardBlock; n: number; literature?: Lite
           <CardPart title="Claims from the literature">
             <ol className="prose-serif list-decimal space-y-1 pl-5 text-[1rem]">
               {c.claims.map((cl, i) => (
-                <li key={i}><Cited text={cl.text} refs={b.ref_numbers} cites={cl.citations} /></li>
+                <li key={i}>{text(cl.text, cl.citations)}</li>
               ))}
             </ol>
           </CardPart>

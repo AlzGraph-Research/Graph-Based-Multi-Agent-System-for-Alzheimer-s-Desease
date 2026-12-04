@@ -3,6 +3,7 @@ import { Notice } from '@/components/Notice'
 
 // Code-split: the charts (Recharts) and the network view (cytoscape) load with their pages,
 // while the shell stays on screen.
+const Ask = lazy(() => import('./Ask').then((m) => ({ default: m.Ask })))
 const AgentPage = lazy(() => import('./AgentPage').then((m) => ({ default: m.AgentPage })))
 const GraphPage = lazy(() => import('./GraphPage').then((m) => ({ default: m.GraphPage })))
 const Report = lazy(() => import('./Report').then((m) => ({ default: m.Report })))
@@ -19,4 +20,8 @@ export function LazyGraphPage() {
 
 export function LazyReport() {
   return <Suspense fallback={fallback}><Report /></Suspense>
+}
+
+export function LazyAsk() {
+  return <Suspense fallback={fallback}><Ask /></Suspense>
 }
