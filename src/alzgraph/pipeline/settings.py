@@ -5,12 +5,23 @@ from alzgraph.config import (MAX_SEEDS, PAPERS_PER_GENE, PARTNERS_PER_SEED, SEED
                              STRING_MIN_SCORE)
 
 # field -> (min, max, type)
-_RANGES = {
+RANGES = {
     "seed_min_score": (0.05, 1.0, float),
     "max_seeds": (30, 600, int),
     "partners_per_seed": (5, 50, int),
     "string_min_score": (400, 950, int),
     "papers_per_gene": (1, 20, int),
+}
+
+# The settings a user (or the Orchestrator) may ask each agent to change in a fetch-more.
+# "refresh" is not a setting: it makes the pathways agent fetch Reactome and KEGG again,
+# ignoring its caches.
+REFRESH = "refresh"
+FETCH_MORE: dict[str, set[str]] = {
+    "opentargets": {"seed_min_score", "max_seeds"},
+    "string": {"partners_per_seed", "string_min_score"},
+    "pathways": {"include_kegg", REFRESH},
+    "pubmed": {"papers_per_gene"},
 }
 
 
@@ -39,7 +50,7 @@ class CollectSettings:
         return {k: [a[k], b[k]] for k in a if a[k] != b[k]}
 
     def validate(self) -> None:
-        for name, (lo, hi, typ) in _RANGES.items():
+        for name, (lo, hi, typ) in RANGES.items():
             v = getattr(self, name)
             ok = (isinstance(v, (int, float)) if typ is float else isinstance(v, int)) \
                 and not isinstance(v, bool)

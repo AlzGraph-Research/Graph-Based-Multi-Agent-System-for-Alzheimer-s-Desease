@@ -1,20 +1,26 @@
 """Collect one run version for a disease: four source agents, graph, ranking, evaluation,
-evidence and a snapshot, reporting progress as events and data-sufficiency gates at the end."""
+evidence and a snapshot, reporting progress as events and data-sufficiency gates at the end.
+When a gate fails, the Orchestrator may ask one agent for more data: one automatic round."""
+import dataclasses
 import json
 import logging
 import os
+import re
 import shutil
 import tempfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
+from alzgraph.agents.llm import LLM
+from alzgraph.agents.prompts import for_disease
+from alzgraph.agents.schemas import CollectDecision
 from alzgraph.api.store import (AGENTS, EXTRA_EVIDENCE, ExtraEvidenceUnreadable, RunStore,
                                 VersionMeta, best_auroc)
 from alzgraph.graph.build import build_graph
 from alzgraph.io import now_utc, read_json, write_json
 from alzgraph.pipeline.gates import sufficiency
-from alzgraph.pipeline.settings import CollectSettings
+from alzgraph.pipeline.settings import FETCH_MORE, REFRESH, CollectSettings
 from alzgraph.ranking.analyze import analyze
 from alzgraph.snapshot import Snapshot, export_snapshot, load_snapshot
 from alzgraph.sources.kegg import is_disease_map, step_kegg, without_any_pathway
@@ -31,16 +37,6 @@ SOURCE_FILES = {"opentargets": "opentargets.json", "string": "string.json",
                 "pathways": "reactome.json", "pubmed": "pubmed_counts.json"}
 KEGG_FILE = "kegg.json"
 RESTARTABLE = ("queued", "failed")
-
-# The settings a user may ask each agent to change in a fetch-more. "refresh" is not a
-# setting: it makes the pathways agent fetch Reactome and KEGG again, ignoring its caches.
-REFRESH = "refresh"
-FETCH_MORE: dict[str, set[str]] = {
-    "opentargets": {"seed_min_score", "max_seeds"},
-    "string": {"partners_per_seed", "string_min_score"},
-    "pathways": {"include_kegg", REFRESH},
-    "pubmed": {"papers_per_gene"},
-}
 # the first step a changed field affects; every later step reruns too
 _RERUN_FROM = {
     "seed_min_score": "string", "max_seeds": "string",  # seeds are picked by the STRING step
@@ -60,6 +56,30 @@ def rerun_plan(changed: set[str]) -> list[str]:
         return []
     start = min(STEPS.index(_RERUN_FROM.get(f, STEPS[0])) for f in changed)
     return list(STEPS[start:])
+
+
+def fetch_more_settings(before: CollectSettings, agent: str,
+                        params: dict) -> tuple[CollectSettings, dict]:
+    """The settings and `changed` diff ({field: [old, new]}) of a fetch-more asking `agent`
+    to change `params` on a version collected with `before`. Raises ValueError for an unknown
+    agent, a field the agent may not change, a value out of range, or no change at all."""
+    if agent not in FETCH_MORE:
+        raise ValueError(f"Unknown agent {agent!r}; choose one of {', '.join(FETCH_MORE)}.")
+    extra = sorted(set(params) - FETCH_MORE[agent])
+    if extra:
+        raise ValueError(f"The {agent} agent cannot change {', '.join(extra)}; it can change "
+                         f"{', '.join(sorted(FETCH_MORE[agent]))}.")
+    refresh = params.get(REFRESH, False)
+    if not isinstance(refresh, bool):
+        raise ValueError(f"{REFRESH} must be true or false, got {refresh!r}")
+    after = dataclasses.replace(before, **{k: v for k, v in params.items() if k != REFRESH})
+    after.validate()
+    changed = before.diff(after)
+    if refresh:
+        changed[REFRESH] = [False, True]
+    if not changed:
+        raise ValueError("These settings are already in use. Change at least one value.")
+    return after, changed
 
 
 def plan_steps(meta: VersionMeta, parent_meta: VersionMeta | None) -> set[str]:
@@ -338,8 +358,86 @@ def _collect(run: _Run, settings: CollectSettings, parent_meta: VersionMeta | No
     run.stage_event("snapshot", "done", "snapshot written")
 
 
+NO_LLM_NOTE = ("A data gate failed, but no language model is configured, so the Orchestrator "
+               "cannot ask an agent for more data.")
+AUTO_USED_NOTE = ("A data gate failed. This version is the run's automatic fetch-more round, "
+                  "so the Orchestrator does not ask for more data again.")
+_KEY = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
+
+
+def _decision_input(meta: VersionMeta, settings: CollectSettings) -> str:
+    def dump(obj) -> str:
+        return json.dumps(obj, ensure_ascii=False, default=str)
+    return (f"Disease: {meta.disease_name}\n\nGate reports:\n{dump(meta.gates)}\n\n"
+            f"Current settings:\n{dump(settings.to_dict())}\n\n"
+            f"Fields each agent may change:\n"
+            f"{dump({a: sorted(f) for a, f in FETCH_MORE.items()})}")
+
+
+def _auto_round(run: _Run, settings: CollectSettings,
+                llm: LLM | None) -> tuple[CollectSettings, dict] | None:
+    """After a done collection with a failing gate, ask the Orchestrator for one fetch-more.
+
+    Returns the child version's settings and `changed` diff for a valid fetch_more decision,
+    None otherwise. Every decision, valid or not, and every reason for not asking, is traced
+    as an event of this version. Never raises: the version stays done whatever happens."""
+    meta = run.meta
+    if all(g.get("passed") for g in meta.gates):
+        return None
+    if meta.trigger == "auto":  # one automatic round per run: the child never asks again
+        run.emit({"type": "note", "message": AUTO_USED_NOTE})
+        return None
+    if llm is None:
+        run.emit({"type": "note", "message": NO_LLM_NOTE})
+        return None
+    try:
+        dec = llm.structured("orchestrator",
+                             for_disease(meta.disease_name, meta.disease_id).collect,
+                             _decision_input(meta, settings), CollectDecision)
+    except Exception as e:  # noqa: BLE001 - a model failure never fails the version
+        logger.warning("the Orchestrator could not decide on %s v%s: %s",
+                       meta.disease_id, meta.version, _error(e))
+        run.emit({"type": "decision", "accepted": False,
+                  "reason": f"The Orchestrator could not decide "
+                            f"({_KEY.sub('sk-***', _error(e))}), so no more data is fetched."})
+        return None
+    event = {"type": "decision", "action": dec.action, "agent": dec.agent,
+             "params": dict(dec.params), "reason": dec.reason}
+    if dec.action == "accept":
+        run.emit({**event, "accepted": True})
+        return None
+    try:
+        if dec.agent is None:
+            raise ValueError("a fetch_more decision needs an agent")
+        plan = fetch_more_settings(settings, dec.agent, dict(dec.params))
+    except Exception as e:  # noqa: BLE001 - an invalid decision is traced and ignored
+        run.emit({**event, "accepted": False,
+                  "reason": f"The decision was ignored: {e} (Orchestrator: {dec.reason})"})
+        return None
+    run.emit({**event, "accepted": True})
+    return plan
+
+
+def _create_child(run: _Run, plan: tuple[CollectSettings, dict]) -> VersionMeta | None:
+    """Create the automatic fetch-more version. It counts in the parent's run slot, so it is
+    made directly in the store: no slot is taken. Never raises."""
+    meta = run.meta
+    settings, changed = plan
+    try:
+        child = run.store.new_version(meta.disease_id, meta.disease_name, settings.to_dict(),
+                                      meta.version, "auto", changed=changed)
+    except Exception as e:  # noqa: BLE001 - the parent is done whatever happens here
+        logger.exception("automatic fetch-more version of %s v%s could not be created",
+                         meta.disease_id, meta.version)
+        run.emit({"type": "note", "message": f"The automatic fetch-more version could not be "
+                                             f"created ({_error(e)})."})
+        return None
+    run.emit({"type": "child", "version": child.version})
+    return child
+
+
 def collect_version(store: RunStore, disease_id: str, version: int,
-                    emit: Callable[[dict], None]) -> VersionMeta:
+                    emit: Callable[[dict], None], llm: LLM | None = None) -> VersionMeta:
     """Run the collection for a queued (or, as a retry, failed) version and return its
     final meta.
 
@@ -347,6 +445,13 @@ def collect_version(store: RunStore, disease_id: str, version: int,
     version is immutable. Never raises for collection errors: they end as status "failed"
     with a short error. The snapshot and raw/ files are written before the meta is saved as
     "done".
+
+    When the version is done but a data gate failed, `llm` is set and the version is not
+    itself automatic, the Orchestrator makes one decision (traced in this version's events,
+    before its `finished` event). A valid fetch_more creates a child version (trigger
+    "auto", parent this version), announced by a `{"type": "child", "version"}` event, and
+    collects it right away in this call; its events go to its own events.jsonl in the store.
+    This version stays done; the child becomes the default once it is done.
     """
     meta = store.get(disease_id, version)
     if meta is None:
@@ -359,6 +464,7 @@ def collect_version(store: RunStore, disease_id: str, version: int,
     meta.counts, meta.best_auroc, meta.gates = None, None, []
     meta.error, meta.finished_at = None, None
     store.save(meta)
+    plan = None
     try:
         settings = CollectSettings.from_dict(meta.settings)
         parent = store.get(disease_id, meta.parent) if meta.parent is not None else None
@@ -376,7 +482,21 @@ def collect_version(store: RunStore, disease_id: str, version: int,
             run.agent_event(run.agent, "failed", meta.error)
         if run.stage:
             run.stage_event(run.stage, "failed", meta.error)
+    if meta.status == "done":
+        try:
+            plan = _auto_round(run, settings, llm)
+        except Exception:  # noqa: BLE001 - never fail a collected version over its decision
+            logger.exception("automatic fetch-more decision of %s v%s failed",
+                             disease_id, version)
     meta.finished_at = now_utc()
     store.save(meta)
+    child = _create_child(run, plan) if plan is not None else None
     run.emit({"type": "finished", "status": meta.status, "error": meta.error})
+    if child is not None:
+        try:
+            collect_version(store, disease_id, child.version,
+                            lambda e: store.append_event(disease_id, child.version, e), llm=llm)
+        except Exception:  # noqa: BLE001 - the parent is done; the child ends as it may
+            logger.exception("automatic fetch-more %s v%s could not run",
+                             disease_id, child.version)
     return meta

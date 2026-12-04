@@ -1,5 +1,4 @@
 """FastAPI application factory for the web platform."""
-import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -33,10 +32,8 @@ def _spa(app: FastAPI, static: Path) -> None:
 
 
 def _default_llm_factory():
-    if not os.environ.get("LLM_API_KEY"):
-        return None
-    from alzgraph.agents.llm import OpenAILLM
-    return OpenAILLM()
+    from alzgraph.agents.llm import llm_from_env
+    return llm_from_env()
 
 
 @asynccontextmanager
@@ -60,7 +57,7 @@ def create_app(config: ApiConfig, store: RunStore | None = None, llm_factory=Non
     app.state.jobs = jobs if jobs is not None else Jobs(
         app.state.store, app.state.limits, app.state.llm_factory)
     app.state.collect = collect_queue if collect_queue is not None else CollectionQueue(
-        app.state.store, app.state.limits)
+        app.state.store, app.state.limits, llm_factory=app.state.llm_factory)
     app.include_router(runs_router())
     app.include_router(ask_router())
     app.include_router(discover_router())

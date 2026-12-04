@@ -80,3 +80,11 @@ class OpenAILLM:
         if message.parsed is None:
             raise LLMError(f"model refused: {message.refusal}")
         return message.parsed
+
+
+def llm_from_env() -> OpenAILLM | None:
+    """The configured LLM (LLM_API_KEY, LLM_MODEL, ...), or None when no key is set. The API
+    and the collection worker process both build theirs with this."""
+    if not os.environ.get("LLM_API_KEY"):
+        return None
+    return OpenAILLM()

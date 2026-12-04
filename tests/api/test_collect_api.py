@@ -242,6 +242,55 @@ def test_process_child_is_stopped_after_the_time_cap(tmp_path):
     assert multiprocessing.active_children() == []
 
 
+def _child_with_auto_crash(root, did, version):
+    """The parent ends done, then its automatic child is created and the worker dies."""
+    _child_done(root, did, version)
+    s = RunStore(root, sweep=False)
+    child = s.new_version(did, "Huntington disease", CollectSettings().to_dict(), version,
+                          "auto", changed={"papers_per_gene": [5, 6]})
+    child.status = "running"
+    s.save(child)
+    os._exit(3)
+
+
+def test_process_auto_child_is_settled_and_pushed(tmp_path):
+    store, remote, q, meta = _process_queue(tmp_path, _child_with_auto_crash)
+    out = q.run_next()
+    assert out.status == "done"
+    child = store.get(NEW, meta.version + 1)
+    assert child.status == "failed" and "exit code 3" in child.error
+    assert store.events(NEW, child.version)[-1]["type"] == "finished"
+    assert {p.parent.name for p in remote.pushed} == {f"v{meta.version}", f"v{child.version}"}
+
+
+def test_inline_auto_round_uses_the_llm_factory(store, fake_steps):
+    from alzgraph.agents.schemas import CollectDecision
+    from tests.agents.fakes import FakeLLM
+    remote = RecordingRemote()
+    store.remote = remote
+    llm = FakeLLM({"orchestrator": [CollectDecision(
+        action="fetch_more", agent="string", params={"partners_per_seed": 20}, reason="r")]})
+    q = CollectionQueue(store, None, mode=ProcessMode.INLINE, llm_factory=lambda: llm)
+    meta, _ = q.enqueue(NEW, "Huntington disease", CollectSettings(), None, "user")
+    remote.pushed.clear()
+    assert q.run_next().status == "done"
+    child = store.get(NEW, meta.version + 1)
+    assert child.status == "done" and child.trigger == "auto" and len(llm.calls) == 1
+    assert store.default_version(NEW).version == child.version
+    pushed = {(p.parent.name, p.name) for p in remote.pushed}
+    assert (f"v{child.version}", "snapshot.zip") in pushed
+    assert (f"v{meta.version}", "events.jsonl") in pushed
+
+
+def test_worker_llm_is_built_from_env(monkeypatch):
+    from alzgraph.agents.llm import OpenAILLM, llm_from_env
+    monkeypatch.delenv("LLM_API_KEY", raising=False)
+    assert llm_from_env() is None
+    monkeypatch.setenv("LLM_API_KEY", "sk-test")
+    monkeypatch.setenv("LLM_MODEL", "some-model")
+    assert isinstance(llm_from_env(), OpenAILLM)
+
+
 @pytest.mark.parametrize("broken", ["_settle", "push"])
 def test_queue_keeps_running_after_a_failed_job(store, fake_steps, monkeypatch, broken):
     q = CollectionQueue(store, None, mode=ProcessMode.INLINE)

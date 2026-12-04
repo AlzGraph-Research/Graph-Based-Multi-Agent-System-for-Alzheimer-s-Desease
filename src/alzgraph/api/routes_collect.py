@@ -1,5 +1,4 @@
 """Collection endpoints: disease search, start a run, fetch more, live events, the queue."""
-import dataclasses
 import logging
 from functools import lru_cache
 
@@ -10,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 from alzgraph.agents.evidence import search_literature
-from alzgraph.pipeline.collect import FETCH_MORE, REFRESH
+from alzgraph.pipeline.collect import FETCH_MORE, REFRESH, fetch_more_settings
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.sources import opentargets
 
@@ -94,19 +93,9 @@ def _settings_plan(agent: str, params: dict):
     refresh = params.get(REFRESH, False)
     if not isinstance(refresh, bool):
         raise HTTPException(400, f"{REFRESH} must be true or false, got {refresh!r}")
-    fields = {k: v for k, v in params.items() if k != REFRESH}
 
     def plan(parent):
-        before = CollectSettings.from_dict(parent.settings)
-        after = dataclasses.replace(before, **fields)
-        after.validate()
-        changed = before.diff(after)
-        if refresh:
-            changed[REFRESH] = [False, True]
-        if not changed:
-            raise ValueError(f"v{parent.version} already uses these settings. "
-                             f"Change at least one value.")
-        return after, changed
+        return fetch_more_settings(CollectSettings.from_dict(parent.settings), agent, params)
 
     return plan
 

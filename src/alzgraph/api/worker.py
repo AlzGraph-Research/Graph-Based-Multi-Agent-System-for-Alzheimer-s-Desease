@@ -9,6 +9,9 @@ Store sharing between the API and a worker process:
   through its own remote: every write reaches the HF dataset once, from one process.
 - A worker that crashes or is killed leaves the version `failed` with a readable error and a
   `finished` event.
+- When the Orchestrator asks for an automatic fetch-more, the same job (and process) also
+  collects that child version (trigger "auto"); it counts in the parent's run slot. The API
+  settles and pushes the child together with its parent.
 """
 import logging
 import multiprocessing
@@ -47,14 +50,26 @@ class NotReady(Exception):
     of its versions is queued or running."""
 
 
+def _env_llm():
+    """The worker's own LLM, built from the environment like the API's (an LLM object cannot
+    cross the process boundary). None, so no automatic round, when it cannot be built."""
+    from alzgraph.agents.llm import llm_from_env
+    try:
+        return llm_from_env()
+    except Exception:  # noqa: BLE001 - a bad LLM config must not stop the collection
+        logger.exception("the Orchestrator's LLM could not be built; no automatic round")
+        return None
+
+
 def run_in_child(root: str, disease_id: str, version: int) -> None:
-    """Worker process entry point: collect one version into the store at `root`."""
+    """Worker process entry point: collect one version into the store at `root`, and its
+    automatic fetch-more version when the Orchestrator asks for one."""
     from alzgraph.pipeline.collect import collect_version
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     store = RunStore(Path(root), sweep=False)
     collect_version(store, disease_id, version,
-                    lambda e: store.append_event(disease_id, version, e))
+                    lambda e: store.append_event(disease_id, version, e), llm=_env_llm())
 
 
 def _stop(proc, timeout: float = STOP_TIMEOUT_S) -> None:
@@ -67,19 +82,22 @@ def _stop(proc, timeout: float = STOP_TIMEOUT_S) -> None:
         proc.join(timeout)
 
 
-def _run_inline(store: RunStore, disease_id: str, version: int) -> None:
+def _run_inline(store: RunStore, disease_id: str, version: int, llm=None) -> None:
     from alzgraph.pipeline.collect import collect_version
     collect_version(store, disease_id, version,
-                    lambda e: store.append_event(disease_id, version, e))
+                    lambda e: store.append_event(disease_id, version, e), llm=llm)
 
 
 class CollectionQueue:
     def __init__(self, store: RunStore, limits, mode: ProcessMode = ProcessMode.PROCESS,
-                 start_method: str = "spawn"):
+                 start_method: str = "spawn", llm_factory: Callable[[], object] | None = None):
+        """`llm_factory` gives the Orchestrator's LLM in INLINE mode; a worker process
+        builds its own from the environment."""
         self.store = store
         self.limits = limits
         self.mode = mode
         self.start_method = start_method
+        self.llm_factory = llm_factory
         self._target: Callable[[str, str, int], None] = run_in_child
         self.max_run_s: float = MAX_RUN_S
         self._cv = threading.Condition()
@@ -228,16 +246,27 @@ class CollectionQueue:
                 self._cv.notify_all()
         if not started:
             return self.store.get(did, v)
-        try:
-            self._settle(did, v, reason, error)
-        except Exception:
-            logger.exception("collection of %s v%s could not be settled", did, v)
-            self._fail_quietly(did, v)
-        try:
-            self.store.push_version(did, v)
-        except Exception:
-            logger.exception("collection of %s v%s could not be pushed", did, v)
+        # the job also ran the version's automatic fetch-more child, if the Orchestrator
+        # asked for one: settle and push it with the version itself
+        for n in [v, *self._auto_children(did, v)]:
+            try:
+                self._settle(did, n, reason, error)
+            except Exception:
+                logger.exception("collection of %s v%s could not be settled", did, n)
+                self._fail_quietly(did, n)
+            try:
+                self.store.push_version(did, n)
+            except Exception:
+                logger.exception("collection of %s v%s could not be pushed", did, n)
         return self.store.get(did, v)
+
+    def _auto_children(self, did: str, v: int) -> list[int]:
+        try:
+            return [m.version for m in self.store.versions(did)
+                    if m.parent == v and m.trigger == "auto"]
+        except Exception:
+            logger.exception("automatic versions of %s v%s could not be listed", did, v)
+            return []
 
     def _fail_quietly(self, did: str, v: int) -> None:
         """Best effort: never leave a version live after its job ended."""
@@ -255,7 +284,8 @@ class CollectionQueue:
         ran past `max_run_s` and was stopped, or None when the queue is stopping and the
         worker was not started."""
         if self.mode is ProcessMode.INLINE:
-            _run_inline(self.store, did, v)
+            _run_inline(self.store, did, v,
+                        self.llm_factory() if self.llm_factory is not None else None)
             return 0
         ctx = multiprocessing.get_context(self.start_method)
         proc = ctx.Process(target=self._target, args=(str(self.store.root), did, v),
