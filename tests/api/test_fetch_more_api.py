@@ -5,6 +5,7 @@ from fastapi.testclient import TestClient
 
 from alzgraph.api import routes_collect
 from alzgraph.api.app import create_app
+from alzgraph.api.store import SEED_SETTINGS
 from alzgraph.api.worker import CollectionQueue, ProcessMode
 from alzgraph.pipeline.settings import CollectSettings
 from tests.conftest import DID
@@ -38,7 +39,7 @@ def test_fetch_more_new_version_has_changed_diff(app, c, fake_steps, calls):
     assert meta["version"] == 2 and meta["status"] == "queued"
     assert meta["trigger"] == "fetch_more" and meta["parent"] == 1
     assert meta["changed"] == {"partners_per_seed": [default.partners_per_seed, 25]}
-    assert meta["settings"] == {**default.to_dict(), "partners_per_seed": 25}
+    assert meta["settings"] == {**SEED_SETTINGS, "partners_per_seed": 25}
     assert app.state.limits.runs.remaining() == before - 1
 
     # the queued version runs, reuses Open Targets from v1 (only its snapshot is there)
@@ -293,3 +294,18 @@ def test_foreign_param_is_400_even_while_a_run_is_active(app, c):
                              "params": {"partners_per_seed": 25}}).status_code == 202
     r = c.post(URL, json={"agent": "string", "params": {"max_seeds": 100}})
     assert r.status_code == 400
+
+
+def test_settings_schema_lists_each_agents_fields_ranges_and_reruns(c):
+    r = c.get("/api/settings/schema")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["fetch_more"] == {"opentargets": ["max_seeds", "seed_min_score"],
+                                  "string": ["partners_per_seed", "string_min_score"],
+                                  "pathways": ["include_kegg", "refresh"],
+                                  "pubmed": ["papers_per_gene"]}
+    assert body["ranges"]["partners_per_seed"] == {"min": 5, "max": 50, "type": "int"}
+    assert body["ranges"]["seed_min_score"]["type"] == "float"
+    assert body["defaults"] == CollectSettings().to_dict()
+    assert body["reruns"]["string"][:3] == ["string", "pathways", "pubmed"]
+    assert body["reruns"]["pubmed"] == ["evidence", "snapshot"]

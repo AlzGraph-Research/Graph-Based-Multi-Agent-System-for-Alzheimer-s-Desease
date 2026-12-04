@@ -9,8 +9,9 @@ from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 from alzgraph.agents.evidence import search_literature
-from alzgraph.pipeline.collect import FETCH_MORE, check_fetch_more_params, fetch_more_settings
-from alzgraph.pipeline.settings import CollectSettings
+from alzgraph.pipeline.collect import (FETCH_MORE, check_fetch_more_params, fetch_more_settings,
+                                      rerun_plan)
+from alzgraph.pipeline.settings import RANGES, CollectSettings
 from alzgraph.sources import opentargets
 
 from . import serialize
@@ -138,6 +139,16 @@ def build_router() -> APIRouter:
         except RunLimitReached as e:
             raise HTTPException(429, str(e))
         return JSONResponse(serialize.clean(meta.to_dict()), status_code=202 if created else 200)
+
+    @r.get("/settings/schema")
+    def settings_schema():
+        """What the fetch-more forms need: each agent's fields, the numeric ranges, the
+        defaults and the steps a fetch-more of each agent reruns (in pipeline order)."""
+        return {"fetch_more": {a: sorted(f) for a, f in FETCH_MORE.items()},
+                "ranges": {k: {"min": lo, "max": hi, "type": typ.__name__}
+                           for k, (lo, hi, typ) in RANGES.items()},
+                "defaults": CollectSettings().to_dict(),
+                "reruns": {a: rerun_plan(set(f)) for a, f in FETCH_MORE.items()}}
 
     @r.post("/runs/{did}/fetch-more")
     def fetch_more(request: Request, did: str, body: FetchMoreBody,

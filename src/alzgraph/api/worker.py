@@ -77,9 +77,10 @@ def _build_llm(factory: Callable[[], object], store: RunStore, disease_id: str,
         return None
 
 
-def run_in_child(root: str, disease_id: str, version: int) -> None:
+def run_in_child(root: str, disease_id: str, version: int, use_llm: bool = True) -> None:
     """Worker process entry point: collect one version into the store at `root`, and its
-    automatic fetch-more version when the Orchestrator asks for one."""
+    automatic fetch-more version when the Orchestrator asks for one (never without
+    `use_llm`)."""
     from alzgraph.pipeline.collect import collect_version
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
@@ -87,7 +88,7 @@ def run_in_child(root: str, disease_id: str, version: int) -> None:
     store = RunStore(Path(root), sweep=False)
     # the worker builds its own LLM from the environment: an LLM object cannot cross the
     # process boundary
-    llm = _build_llm(llm_from_env, store, disease_id, version)
+    llm = _build_llm(llm_from_env, store, disease_id, version) if use_llm else None
     collect_version(store, disease_id, version,
                     lambda e: store.append_event(disease_id, version, e), llm=llm)
 
@@ -123,6 +124,8 @@ class CollectionQueue:
         self.join_slice_s: float = JOIN_SLICE_S
         self._cv = threading.Condition()
         self._pending: deque[tuple[str, int]] = deque()
+        self._no_llm: set[tuple[str, int]] = set()  # seed jobs: no Orchestrator round
+        self._then: dict[tuple[str, int], Callable[[VersionMeta], None]] = {}
         self._current: tuple[str, int] | None = None
         self._proc = None
         self._stopping = False
@@ -181,6 +184,25 @@ class CollectionQueue:
             settings, changed = plan(parent)
             return self._create(disease_id, parent.disease_name, settings, parent.version,
                                 "fetch_more", changed=changed)
+
+    def enqueue_seed(self, disease_id: str, make: Callable[[], VersionMeta],
+                     then: Callable[[VersionMeta], None] | None = None) -> VersionMeta | None:
+        """Queue a startup seed job. `make()` creates (or requeues) its queued version under
+        the admission lock. The job takes no run slot and runs without the Orchestrator's LLM
+        (so no automatic round). `then(meta)` is called with the final meta once the job has
+        settled, in the queue's thread. Returns None, queueing nothing, when another version
+        of the disease is active."""
+        with self._cv:
+            if self.store.active(disease_id) is not None or self._running(disease_id):
+                return None
+            meta = make()
+            item = (disease_id, meta.version)
+            self._no_llm.add(item)
+            if then is not None:
+                self._then[item] = then
+            self._pending.append(item)
+            self._cv.notify_all()
+            return meta
 
     def submit(self, disease_id: str, disease_name: str, settings: CollectSettings,
                parent: int | None, trigger: str) -> VersionMeta:
@@ -301,7 +323,16 @@ class CollectionQueue:
                 self.store.push_version(did, n)
             except Exception:
                 logger.exception("collection of %s v%s could not be pushed", did, n)
-        return self.store.get(did, v)
+        final = self.store.get(did, v)
+        with self._cv:
+            self._no_llm.discard((did, v))
+            then = self._then.pop((did, v), None)
+        if then is not None and final is not None:
+            try:
+                then(final)
+            except Exception:  # noqa: BLE001 - a follow-up never stops the queue
+                logger.exception("the follow-up of %s v%s failed", did, v)
+        return final
 
     def _auto_children(self, did: str, v: int) -> list[int]:
         try:
@@ -326,13 +357,15 @@ class CollectionQueue:
         """Run the collection; return the worker's exit code (0 inline), "timeout" when it
         ran past `max_run_s` and was stopped, or None when the queue is stopping and the
         worker was not started."""
+        use_llm = (did, v) not in self._no_llm
         if self.mode is ProcessMode.INLINE:
             llm = (_build_llm(self.llm_factory, self.store, did, v)
-                   if self.llm_factory is not None else None)
+                   if self.llm_factory is not None and use_llm else None)
             _run_inline(self.store, did, v, llm)
             return 0
         ctx = multiprocessing.get_context(self.start_method)
         proc = ctx.Process(target=self._target, args=(str(self.store.root), did, v),
+                           kwargs={} if use_llm else {"use_llm": False},
                            name=f"collect-{did}-v{v}", daemon=True)
         with self._cv:
             if self._stopping:

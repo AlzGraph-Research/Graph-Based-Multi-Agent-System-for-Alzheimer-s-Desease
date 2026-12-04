@@ -63,12 +63,7 @@ class Jobs:
             return refusal
         handed_off = False  # once the job body runs it owns (and releases) the lock
         try:
-            meta = self.store.get(disease_id, version)
-            doc = {"id": uuid.uuid4().hex, "disease_id": disease_id,
-                   "disease_name": meta.disease_name, "version": version,
-                   "focus": focus.model_dump(), "status": "running",
-                   "created_at": now_utc(), "finished_at": None, "result": None,
-                   "report": None, "events": []}
+            doc = self._new_doc(disease_id, version, focus)
             self.store.save_discovery(doc)
             if self.run_sync:
                 handed_off = True
@@ -81,6 +76,43 @@ class Jobs:
                 self.limits.llm_lock.release()
             raise
         return {"status": "accepted", "discovery_id": doc["id"]}
+
+    def start_unmetered(self, disease_id: str, version: int, focus: Focus) -> bool:
+        """Start a discovery outside the public limits (the startup seed's default
+        discovery): no session or daily question is spent. It waits for llm_lock (in a
+        background thread, or in the caller's with run_sync) and holds it while it runs.
+        Returns False, starting nothing, when no LLM is configured."""
+        try:
+            llm = self.llm_factory() if self.llm_factory else None
+        except Exception as e:  # noqa: BLE001 - a bad LLM config only skips this discovery
+            logger.error("no LLM for the default discovery (%s)", type(e).__name__)
+            llm = None
+        if llm is None:
+            return False
+
+        def body() -> None:
+            self.limits.llm_lock.acquire()
+            try:
+                doc = self._new_doc(disease_id, version, focus)
+                self.store.save_discovery(doc)
+            except BaseException:
+                self.limits.llm_lock.release()
+                raise
+            self._run(doc, llm, focus)  # releases llm_lock
+
+        if self.run_sync:
+            body()
+        else:
+            threading.Thread(target=body, name="seed-discovery", daemon=True).start()
+        return True
+
+    def _new_doc(self, disease_id: str, version: int, focus: Focus) -> dict:
+        meta = self.store.get(disease_id, version)
+        return {"id": uuid.uuid4().hex, "disease_id": disease_id,
+                "disease_name": meta.disease_name, "version": version,
+                "focus": focus.model_dump(), "status": "running",
+                "created_at": now_utc(), "finished_at": None, "result": None,
+                "report": None, "events": []}
 
     def _run(self, doc: dict, llm, focus: Focus) -> None:
         """Job body; owns llm_lock and releases it when finished."""

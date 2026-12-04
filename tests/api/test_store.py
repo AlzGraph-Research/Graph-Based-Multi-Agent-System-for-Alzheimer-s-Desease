@@ -1,4 +1,4 @@
-from alzgraph.api.store import RunStore, seed_alzheimer
+from alzgraph.api.store import SEED_SETTINGS, RunStore, seed_alzheimer
 from alzgraph.snapshot import load_snapshot
 from tests.conftest import DID
 
@@ -7,7 +7,8 @@ def test_seed_creates_done_v1(store):
     v = store.default_version(DID)
     assert v.version == 1 and v.status == "done"
     assert v.trigger == "seed" and set(v.agents.values()) == {"done"}
-    assert v.counts["nodes"] > 0 and v.settings == {}
+    assert v.counts["nodes"] > 0 and v.settings == SEED_SETTINGS
+    assert v.settings["include_kegg"] is False  # the release was built without KEGG
 
 
 def test_seed_is_idempotent(store, snapshot_zip):
@@ -128,6 +129,6 @@ def test_events_skip_an_undecodable_line(store):
 
 def test_new_version_records_changes_as_old_new_pairs(store):
     v2 = store.new_version(DID, "Test disease", {"max_seeds": 100}, 1, "user")
-    assert v2.changed == {"max_seeds": [None, 100]}
+    assert v2.changed == {"max_seeds": [SEED_SETTINGS["max_seeds"], 100]}
     v3 = store.new_version(DID, "Test disease", {"max_seeds": 100}, None, "user")
     assert v3.changed == {}

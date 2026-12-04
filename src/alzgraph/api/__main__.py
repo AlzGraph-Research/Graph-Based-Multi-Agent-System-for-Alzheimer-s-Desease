@@ -22,17 +22,20 @@ def make_remote(config: ApiConfig):
 
 
 def build_app(config: ApiConfig, fetch=data.fetch_pinned):
-    """Pull the dataset (inside RunStore), seed if needed, and build the app."""
+    """Pull the dataset (inside RunStore), build the app and seed if needed. The KEGG v2
+    and its default discovery are queued here and run in the background once the server
+    starts."""
     remote = make_remote(config)
     if remote is not None:
         atexit.register(remote.close)
     store = RunStore(config.data_root, remote=remote)
+    app = create_app(config, store)
     try:
-        ensure_seeded(store, fetch=fetch)
+        ensure_seeded(store, fetch=fetch, queue=app.state.collect, jobs=app.state.jobs)
     except Exception as e:
         log.warning("seeding failed (%s: %s); starting without the Alzheimer run",
                     type(e).__name__, e)
-    return create_app(config, store), remote
+    return app, remote
 
 
 def main() -> None:

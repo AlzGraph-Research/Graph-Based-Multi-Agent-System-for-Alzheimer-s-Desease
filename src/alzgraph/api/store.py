@@ -14,6 +14,7 @@ from typing import Literal, Protocol
 from alzgraph.agents.findings import Findings, load_findings
 from alzgraph.agents.kb import KnowledgeBase
 from alzgraph.io import now_utc
+from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.snapshot import load_snapshot
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,8 @@ EXTRA_EVIDENCE = "evidence_extra.json"
 # A collection worker process writes the store while the API reads it. On Windows a file
 # that another process has open cannot be replaced for a moment, so retry briefly.
 FILE_RETRIES, FILE_RETRY_S = 20, 0.05
+# the pinned Alzheimer release was built with the default settings but without KEGG
+SEED_SETTINGS = CollectSettings(include_kegg=False).to_dict()
 DISCOVERY_SUMMARY = ("id", "disease_id", "disease_name", "version", "focus", "status",
                      "created_at", "finished_at", "error")
 
@@ -239,6 +242,23 @@ class RunStore:
                 changed=(dict(changed) if changed is not None else
                          _changed(settings, parent_meta.settings if parent_meta else None)),
                 trigger=trigger, created_at=now_utc())
+            self.save(meta)
+        return meta
+
+    def requeue(self, disease_id: str, version: int) -> VersionMeta:
+        """Make a failed version queued again for a retry in place: its meta is reset and its
+        events from the failed attempt are dropped (so a follower never sees the old
+        `finished` event)."""
+        with self._lock(self.root / "runs" / disease_id):
+            meta = self.get(disease_id, version)
+            if meta is None or meta.status != "failed":
+                raise ValueError(f"v{version} of {disease_id} is not a failed version")
+            path = self._events_path(disease_id, version)
+            with self._lock(path):
+                path.unlink(missing_ok=True)
+            meta.status, meta.agents = "queued", {a: "queued" for a in AGENTS}
+            meta.error = meta.finished_at = meta.counts = meta.best_auroc = None
+            meta.gates = []
             self.save(meta)
         return meta
 
@@ -460,7 +480,8 @@ def seed_alzheimer(store: RunStore, snapshot_zip: Path, findings_json: Path | No
         now = now_utc()
         meta = VersionMeta(
             disease_id=did, disease_name=snap.manifest["disease_name"], version=1,
-            status="done", agents={a: "done" for a in AGENTS}, settings={}, parent=None,
+            status="done", agents={a: "done" for a in AGENTS}, settings=dict(SEED_SETTINGS),
+            parent=None,
             changed={}, trigger="seed", created_at=now, finished_at=now,
             counts=snap.manifest.get("counts"), best_auroc=best_auroc(snap.analysis))
         store.save(meta)
