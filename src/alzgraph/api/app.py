@@ -1,5 +1,6 @@
 """FastAPI application factory for the web platform."""
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -10,9 +11,11 @@ from .jobs import Jobs
 from .limits import Limits
 from .routes_ask import Sessions
 from .routes_ask import build_router as ask_router
+from .routes_collect import build_router as collect_router
 from .routes_discover import build_router as discover_router
 from .routes_runs import build_router as runs_router
 from .store import RunStore
+from .worker import CollectionQueue
 
 
 def _spa(app: FastAPI, static: Path) -> None:
@@ -36,9 +39,19 @@ def _default_llm_factory():
     return OpenAILLM()
 
 
+@asynccontextmanager
+async def _lifespan(app: FastAPI):
+    """Run the collection queue while the server runs; stop its worker on shutdown."""
+    app.state.collect.start()
+    try:
+        yield
+    finally:
+        app.state.collect.close()
+
+
 def create_app(config: ApiConfig, store: RunStore | None = None, llm_factory=None,
-               jobs=None) -> FastAPI:
-    app = FastAPI(title="alzgraph")
+               jobs=None, collect_queue: CollectionQueue | None = None) -> FastAPI:
+    app = FastAPI(title="alzgraph", lifespan=_lifespan)
     app.state.config = config
     app.state.store = store if store is not None else RunStore(config.data_root)
     app.state.llm_factory = llm_factory if llm_factory is not None else _default_llm_factory
@@ -46,9 +59,12 @@ def create_app(config: ApiConfig, store: RunStore | None = None, llm_factory=Non
     app.state.sessions = Sessions()
     app.state.jobs = jobs if jobs is not None else Jobs(
         app.state.store, app.state.limits, app.state.llm_factory)
+    app.state.collect = collect_queue if collect_queue is not None else CollectionQueue(
+        app.state.store, app.state.limits)
     app.include_router(runs_router())
     app.include_router(ask_router())
     app.include_router(discover_router())
+    app.include_router(collect_router())
     if config.static_dir is not None and (Path(config.static_dir) / "index.html").exists():
         _spa(app, Path(config.static_dir))
     return app

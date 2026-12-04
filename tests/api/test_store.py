@@ -88,3 +88,19 @@ def test_remote_push_after_writes(tmp_path, snapshot_zip):
     assert len(r.pushed) >= 2
     flat = [p.name for batch in r.pushed for p in batch]
     assert flat.index("snapshot.zip") < flat.index("meta.json")
+
+
+def test_events_skip_a_partly_written_last_line(store):
+    store.new_version(DID, "Test disease", {}, 1, "user")
+    store.append_event(DID, 2, {"i": 0})
+    path = store.version_dir(DID, 2) / "events.jsonl"
+    with open(path, "a", encoding="utf-8") as f:
+        f.write('{"i": 1, "se')  # another process is still writing this line
+    assert [e["seq"] for e in store.events(DID, 2)] == [1]
+
+
+def test_store_without_sweep_keeps_live_versions(store):
+    v2 = store.new_version(DID, "Test disease", {}, 1, "user")
+    v2.status = "running"
+    store.save(v2)
+    assert RunStore(store.root, sweep=False).get(DID, 2).status == "running"

@@ -1,0 +1,238 @@
+import json
+import os
+
+import pytest
+import requests
+from fastapi.testclient import TestClient
+
+from alzgraph.api import routes_collect
+from alzgraph.api.app import create_app
+from alzgraph.api.store import INTERRUPTED, RunStore
+from alzgraph.api.worker import CollectionQueue, ProcessMode
+from alzgraph.pipeline.settings import CollectSettings
+from alzgraph.sources import opentargets
+from tests.conftest import DID
+from tests.pipeline.test_collect import calls, fake_steps  # noqa: F401 - fixtures
+
+NEW = "MONDO_0007739"
+BODY = {"disease_id": NEW, "disease_name": "Huntington disease"}
+LIMIT_TEXT = "Today's run limit for the public demo is reached. Try again after 00:00 UTC."
+
+
+@pytest.fixture
+def app(cfg, store):
+    queue = CollectionQueue(store, None, mode=ProcessMode.INLINE)
+    app = create_app(cfg, store, collect_queue=queue)
+    queue.limits = app.state.limits
+    return app
+
+
+@pytest.fixture
+def c(app):
+    return TestClient(app)  # no lifespan: the consumer thread is not started
+
+
+def _events(c, did, n, headers=None):
+    r = c.get(f"/api/runs/{did}/v/{n}/events", headers=headers or {})
+    assert r.status_code == 200
+    out = []
+    for block in r.text.split("\r\n\r\n"):
+        lines = dict(line.split(": ", 1) for line in block.splitlines() if ": " in line)
+        if "data" in lines:
+            out.append((lines["id"], lines["event"], json.loads(lines["data"])))
+    return out
+
+
+# -- POST /api/runs ---------------------------------------------------------------------
+def test_post_run_is_idempotent_while_active(app, c):
+    before = app.state.limits.runs.remaining()
+    r1 = c.post("/api/runs", json=BODY)
+    r2 = c.post("/api/runs", json=BODY)
+    assert r1.status_code == 202 and r2.status_code == 200
+    assert r1.json()["version"] == r2.json()["version"] == 1
+    assert r1.json()["status"] == "queued" and r1.json()["trigger"] == "user"
+    assert r1.json()["settings"] == CollectSettings().to_dict()
+    assert app.state.limits.runs.remaining() == before - 1
+    assert len(app.state.store.versions(NEW)) == 1
+
+
+def test_post_run_existing_done_returns_200(app, c):
+    before = app.state.limits.runs.remaining()
+    r = c.post("/api/runs", json={"disease_id": DID, "disease_name": "Test disease"})
+    assert r.status_code == 200
+    assert r.json()["version"] == 1 and r.json()["status"] == "done"
+    assert app.state.limits.runs.remaining() == before
+    assert len(app.state.store.versions(DID)) == 1
+
+
+def test_post_run_daily_limit_429(app, c):
+    for _ in range(3):
+        assert app.state.limits.runs.take()
+    r = c.post("/api/runs", json=BODY)
+    assert r.status_code == 429
+    assert r.json() == {"detail": LIMIT_TEXT}
+    assert app.state.store.versions(NEW) == []
+
+
+def test_post_run_validates_body(c):
+    assert c.post("/api/runs", json={**BODY, "disease_id": "../etc"}).status_code == 422
+    assert c.post("/api/runs", json={**BODY, "disease_id": "a" * 65}).status_code == 422
+    assert c.post("/api/runs", json={**BODY, "disease_name": "x" * 201}).status_code == 422
+    assert c.post("/api/runs", json={**BODY, "disease_name": ""}).status_code == 422
+
+
+# -- events -----------------------------------------------------------------------------
+def test_run_events_stream_ends_with_finished(app, c, fake_steps):
+    v = c.post("/api/runs", json=BODY).json()["version"]
+    done = app.state.collect.run_next()
+    assert done.status == "done", done.error
+    events = _events(c, NEW, v)
+    assert events[-1][1] == "finished" and events[-1][2]["status"] == "done"
+    assert [int(i) for i, _, _ in events] == list(range(1, len(events) + 1))
+    assert {"agent", "stage", "gate"} <= {t for _, t, _ in events}
+    # resume after Last-Event-ID
+    tail = _events(c, NEW, v, headers={"Last-Event-ID": str(len(events) - 1)})
+    assert [t for _, t, _ in tail] == ["finished"]
+    assert app.state.collect.run_next() is None
+
+
+def test_events_stream_ends_for_interrupted_version(store, c):
+    meta = store.new_version(NEW, "Huntington disease", {}, None, "user")
+    store.append_event(NEW, meta.version, {"type": "agent", "agent": "opentargets",
+                                           "status": "running", "message": "collecting",
+                                           "counts": {}})
+    meta.status, meta.error = "failed", INTERRUPTED
+    store.save(meta)
+    events = _events(c, NEW, meta.version)
+    assert [t for _, t, _ in events] == ["agent", "finished"]
+    assert events[-1][0] == "2"
+    assert events[-1][2] == {"type": "finished", "status": "failed", "error": INTERRUPTED,
+                             "seq": 2}
+
+
+def test_events_unknown_version_404(c):
+    assert c.get(f"/api/runs/{DID}/v/9/events").status_code == 404
+
+
+# -- queue ------------------------------------------------------------------------------
+def test_queue_lists_positions_fifo(app, c, store):
+    c.post("/api/runs", json=BODY)
+    c.post("/api/runs", json={"disease_id": "MONDO_0004975", "disease_name": "X"})
+    rows = c.get("/api/queue").json()
+    assert rows == [
+        {"disease_id": NEW, "version": 1, "position": 1, "status": "queued"},
+        {"disease_id": "MONDO_0004975", "version": 1, "position": 2, "status": "queued"}]
+    assert app.state.collect.queue_position("MONDO_0004975", 1) == 2
+
+
+def test_consumer_thread_runs_queued_versions(app, store, fake_steps):
+    with TestClient(app) as c:  # lifespan starts and stops the consumer thread
+        v = c.post("/api/runs", json=BODY).json()["version"]
+        events = _events(c, NEW, v)
+    assert events[-1][2]["status"] == "done"
+    assert store.get(NEW, v).status == "done"
+    assert app.state.collect._thread is None or not app.state.collect._thread.is_alive()
+
+
+# -- process mode -----------------------------------------------------------------------
+class RecordingRemote:
+    def __init__(self):
+        self.pushed = []
+
+    def pull(self, root):
+        pass
+
+    def push(self, paths):
+        self.pushed.extend(paths)
+
+
+def _child_done(root, did, version):
+    s = RunStore(root, sweep=False)
+    meta = s.get(did, version)
+    meta.status = "running"
+    s.save(meta)
+    s.append_event(did, version, {"type": "finished", "status": "done", "error": None})
+    meta.status = "done"
+    s.save(meta)
+
+
+def _child_crash(root, did, version):
+    s = RunStore(root, sweep=False)
+    meta = s.get(did, version)
+    meta.status, meta.agents["opentargets"] = "running", "running"
+    s.save(meta)
+    os._exit(3)
+
+
+def _process_queue(tmp_path, target):
+    remote = RecordingRemote()
+    store = RunStore(tmp_path / "pstore", remote=remote)
+    q = CollectionQueue(store, None, mode=ProcessMode.PROCESS)
+    q._target = target
+    meta, created = q.enqueue(NEW, "Huntington disease", CollectSettings(), None, "user")
+    assert created
+    remote.pushed.clear()
+    return store, remote, q, meta
+
+
+def test_process_child_writes_are_pushed_once(tmp_path):
+    store, remote, q, meta = _process_queue(tmp_path, _child_done)
+    out = q.run_next()
+    assert out.status == "done"
+    vdir = store.version_dir(NEW, meta.version)
+    assert sorted(p.name for p in remote.pushed) == ["events.jsonl", "meta.json"]
+    assert all(p.parent == vdir for p in remote.pushed)
+
+
+def test_process_crash_leaves_version_failed(tmp_path):
+    store, remote, q, meta = _process_queue(tmp_path, _child_crash)
+    out = q.run_next()
+    assert out.status == "failed"
+    assert "exit code 3" in out.error and out.finished_at
+    assert out.agents["opentargets"] == "failed"
+    events = store.events(NEW, meta.version)
+    assert events[-1]["type"] == "finished" and events[-1]["status"] == "failed"
+    assert store.get(NEW, meta.version).status == "failed"
+
+
+# -- search -----------------------------------------------------------------------------
+def test_search_rejects_short_query(c):
+    assert c.get("/api/diseases/search", params={"q": " a "}).status_code == 400
+    assert c.get("/api/diseases/search").status_code in (400, 422)
+
+
+def test_search_returns_hits_and_caches(c, monkeypatch):
+    routes_collect.cached_search.cache_clear()
+    seen = []
+
+    def fake(q, size=8):
+        seen.append(q)
+        return [{"id": "MONDO_0007739", "name": "Huntington disease", "description": "d"}]
+
+    monkeypatch.setattr(opentargets, "search_diseases", fake)
+    for _ in range(2):
+        r = c.get("/api/diseases/search", params={"q": "Huntington"})
+        assert r.status_code == 200 and r.json()[0]["id"] == "MONDO_0007739"
+    assert seen == ["huntington"]
+
+
+def test_search_network_error_502(c, monkeypatch):
+    routes_collect.cached_search.cache_clear()
+
+    def down(q, size=8):
+        raise requests.ConnectionError("no route")
+
+    monkeypatch.setattr(opentargets, "search_diseases", down)
+    r = c.get("/api/diseases/search", params={"q": "Huntington"})
+    assert r.status_code == 502 and "Open Targets" in r.json()["detail"]
+    assert "no route" not in r.json()["detail"]
+
+
+def test_search_diseases_parses_hits(monkeypatch):
+    def gql(query, variables):
+        assert variables == {"q": "hunt", "size": 3}
+        return {"search": {"hits": [{"id": "A", "name": "a", "description": None}]}}
+
+    monkeypatch.setattr(opentargets, "ot_gql", gql)
+    assert opentargets.search_diseases("hunt", size=3) == [
+        {"id": "A", "name": "a", "description": ""}]

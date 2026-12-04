@@ -4,6 +4,7 @@ import math
 import os
 import shutil
 import threading
+import time
 from collections import OrderedDict
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -18,6 +19,9 @@ AGENTS = ("opentargets", "string", "pathways", "pubmed")
 Status = Literal["queued", "running", "done", "failed"]
 INTERRUPTED = "interrupted by a server restart"
 KB_CACHE_SIZE = 4
+# A collection worker process writes the store while the API reads it. On Windows a file
+# that another process has open cannot be replaced for a moment, so retry briefly.
+FILE_RETRIES, FILE_RETRY_S = 20, 0.05
 DISCOVERY_SUMMARY = ("id", "disease_id", "disease_name", "version", "focus", "status",
                      "created_at", "finished_at", "error")
 
@@ -55,9 +59,17 @@ class VersionMeta:
 
 def _atomic_write(path: Path, data: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
     tmp.write_text(data, encoding="utf-8")
-    os.replace(tmp, path)
+    for attempt in range(FILE_RETRIES):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == FILE_RETRIES - 1:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(FILE_RETRY_S)
 
 
 def _changed(settings: dict, parent: dict | None) -> dict:
@@ -67,7 +79,10 @@ def _changed(settings: dict, parent: dict | None) -> dict:
 
 
 class RunStore:
-    def __init__(self, root: Path, remote: "Remote | None" = None):
+    def __init__(self, root: Path, remote: "Remote | None" = None, sweep: bool = True):
+        """Open the store. `sweep` marks unfinished versions and discoveries as interrupted;
+        a collection worker process opens the store with `sweep=False` (and no remote), so it
+        never fails the live version it is about to run."""
         self.root = Path(root)
         self.remote = remote
         self._locks: dict[str, threading.RLock] = {}
@@ -78,7 +93,8 @@ class RunStore:
         self.root.mkdir(parents=True, exist_ok=True)
         if remote is not None:
             remote.pull(self.root)
-        self._mark_interrupted()
+        if sweep:
+            self._mark_interrupted()
 
     # -- plumbing -----------------------------------------------------------------
     def _lock(self, path: Path) -> threading.RLock:
@@ -95,10 +111,14 @@ class RunStore:
 
     @staticmethod
     def _read_json(path: Path):
-        try:
-            return json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return None
+        for attempt in range(FILE_RETRIES):
+            try:
+                return json.loads(path.read_text(encoding="utf-8"))
+            except PermissionError:  # being replaced by another process
+                time.sleep(FILE_RETRY_S)
+            except (OSError, ValueError):
+                return None
+        return None
 
     def _mark_interrupted(self) -> None:
         for did in self._disease_ids():
@@ -177,9 +197,11 @@ class RunStore:
             self.save(meta)
         return meta
 
-    def save(self, meta: VersionMeta) -> None:
+    def save(self, meta: VersionMeta, push: bool = True) -> None:
         path = self._meta_path(meta.disease_id, meta.version)
         self._write_json(path, meta.to_dict())
+        if not push:
+            return
         if meta.status == "done":
             vdir = self.version_dir(meta.disease_id, meta.version)
             artifacts = [p for p in (vdir / "snapshot.zip", vdir / "findings.json")
@@ -187,6 +209,18 @@ class RunStore:
             self._push(*artifacts, path)
         else:
             self._push(path)
+
+    def push_version(self, disease_id: str, version: int) -> None:
+        """Push a version's meta, events and (when done) snapshot and findings, e.g. after a
+        worker process that has no remote of its own wrote them."""
+        vdir = self.version_dir(disease_id, version)
+        meta = self.get(disease_id, version)
+        names = ["meta.json", "events.jsonl"]
+        if meta is not None and meta.status == "done":
+            names += ["snapshot.zip", "findings.json"]
+        paths = [vdir / n for n in names if (vdir / n).exists()]
+        if paths:
+            self._push(*paths)
 
     # -- events -------------------------------------------------------------------
     def _events_path(self, disease_id: str, version: int) -> Path:
@@ -197,7 +231,9 @@ class RunStore:
         with self._lock(path):
             if not path.exists():
                 return []
-            lines = path.read_text(encoding="utf-8").splitlines()
+            text = path.read_text(encoding="utf-8")
+        # the last piece has no newline yet when another process is still writing it
+        lines = text.split("\n")[:-1]
         events = [json.loads(line) for line in lines if line.strip()]
         return [e for e in events if e["seq"] > after]
 

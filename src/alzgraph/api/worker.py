@@ -1,0 +1,228 @@
+"""The collection queue: one collection at a time, each in its own worker process.
+
+Store sharing between the API and a worker process:
+- The worker opens its own `RunStore` on the same root with no remote and no interrupted
+  sweep (`sweep=False`), so opening it never fails the live version it is about to run.
+- It writes meta.json (atomic replace) and events.jsonl (appended lines); the API reads them
+  from disk, so the SSE route follows the run live.
+- When the worker exits, the API process pushes the version's files (meta, events, snapshot)
+  through its own remote: every write reaches the HF dataset once, from one process.
+- A worker that crashes or is killed leaves the version `failed` with a readable error and a
+  `finished` event.
+"""
+import logging
+import multiprocessing
+import threading
+from collections import deque
+from collections.abc import Callable
+from enum import Enum
+from pathlib import Path
+
+from alzgraph.io import now_utc
+from alzgraph.pipeline.settings import CollectSettings
+
+from .store import INTERRUPTED, RunStore, VersionMeta
+
+logger = logging.getLogger(__name__)
+
+LIVE = ("queued", "running")
+STOP_TIMEOUT_S = 10.0
+RUN_LIMIT_TEXT = "Today's run limit for the public demo is reached. Try again after 00:00 UTC."
+
+
+class ProcessMode(Enum):
+    INLINE = "inline"    # run collect_version in the calling thread (tests)
+    PROCESS = "process"  # run it in a multiprocessing child
+
+
+class RunLimitReached(Exception):
+    """No collection run is left for today."""
+
+
+def run_in_child(root: str, disease_id: str, version: int) -> None:
+    """Worker process entry point: collect one version into the store at `root`."""
+    from alzgraph.pipeline.collect import collect_version
+    logging.basicConfig(level=logging.INFO,
+                        format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    store = RunStore(Path(root), sweep=False)
+    collect_version(store, disease_id, version,
+                    lambda e: store.append_event(disease_id, version, e))
+
+
+def _run_inline(store: RunStore, disease_id: str, version: int) -> None:
+    from alzgraph.pipeline.collect import collect_version
+    collect_version(store, disease_id, version,
+                    lambda e: store.append_event(disease_id, version, e))
+
+
+class CollectionQueue:
+    def __init__(self, store: RunStore, limits, mode: ProcessMode = ProcessMode.PROCESS,
+                 start_method: str = "spawn"):
+        self.store = store
+        self.limits = limits
+        self.mode = mode
+        self.start_method = start_method
+        self._target: Callable[[str, str, int], None] = run_in_child
+        self._cv = threading.Condition()
+        self._pending: deque[tuple[str, int]] = deque()
+        self._current: tuple[str, int] | None = None
+        self._proc = None
+        self._stopping = False
+        self._thread: threading.Thread | None = None
+
+    # -- submitting ---------------------------------------------------------------
+    def enqueue(self, disease_id: str, disease_name: str, settings: CollectSettings,
+                parent: int | None, trigger: str,
+                reuse_done: bool = False) -> tuple[VersionMeta, bool]:
+        """Return `(meta, created)`. An active (queued or running) version of the disease is
+        returned as is; with `reuse_done`, so is its latest done version. Otherwise a run
+        slot is taken (RunLimitReached when none is left) and a new queued version is
+        created and appended to the queue."""
+        with self._cv:
+            if reuse_done:
+                done = self.store.default_version(disease_id)
+                if done is not None:
+                    return done, False
+            active = self.store.active(disease_id)
+            if active is not None:
+                return active, False
+            # take the slot before creating the version: a refusal leaves nothing behind
+            if self.limits is not None and not self.limits.runs.take():
+                raise RunLimitReached(RUN_LIMIT_TEXT)
+            meta = self.store.new_version(disease_id, disease_name, settings.to_dict(),
+                                          parent, trigger)
+            self._pending.append((disease_id, meta.version))
+            self._cv.notify_all()
+        return meta, True
+
+    def submit(self, disease_id: str, disease_name: str, settings: CollectSettings,
+               parent: int | None, trigger: str) -> VersionMeta:
+        return self.enqueue(disease_id, disease_name, settings, parent, trigger)[0]
+
+    # -- queue view ---------------------------------------------------------------
+    def queue_position(self, disease_id: str, version: int) -> int:
+        """0 while running, 1.. while waiting, -1 when not in the queue."""
+        with self._cv:
+            if self._current == (disease_id, version):
+                return 0
+            try:
+                return list(self._pending).index((disease_id, version)) + 1
+            except ValueError:
+                return -1
+
+    def rows(self) -> list[dict]:
+        with self._cv:
+            items = ([self._current] if self._current else []) + list(self._pending)
+            first = 0 if self._current else 1
+        out = []
+        for pos, (did, v) in enumerate(items, start=first):
+            meta = self.store.get(did, v)
+            out.append({"disease_id": did, "version": v, "position": pos,
+                        "status": meta.status if meta else "queued"})
+        return out
+
+    # -- running ------------------------------------------------------------------
+    def start(self) -> None:
+        with self._cv:
+            if self._thread is not None:
+                return
+            self._stopping = False
+            self._thread = threading.Thread(target=self._loop, name="collection-queue",
+                                            daemon=True)
+            self._thread.start()
+
+    def close(self, timeout: float = STOP_TIMEOUT_S) -> None:
+        """Stop the consumer and terminate a running worker (its version ends failed as
+        interrupted). Versions still waiting stay queued; the next start marks them
+        interrupted."""
+        with self._cv:
+            self._stopping = True
+            proc, thread = self._proc, self._thread
+            self._cv.notify_all()
+        if proc is not None and proc.is_alive():
+            proc.terminate()
+            proc.join(timeout)
+            if proc.is_alive():
+                proc.kill()
+                proc.join(timeout)
+        if thread is not None:
+            thread.join(timeout)
+        with self._cv:
+            self._thread = None
+
+    def _loop(self) -> None:
+        while True:
+            with self._cv:
+                while not self._pending and not self._stopping:
+                    self._cv.wait()
+                if self._stopping:
+                    return
+            self.run_next()
+
+    def run_next(self) -> VersionMeta | None:
+        """Run the oldest queued version now (in this thread) and return its final meta."""
+        with self._cv:
+            if not self._pending or self._current is not None:
+                return None
+            did, v = self._current = self._pending.popleft()
+        started, reason = True, None
+        try:
+            exitcode = self._execute(did, v)
+            if exitcode is None:
+                started = False
+            elif exitcode != 0:
+                reason = f"exit code {exitcode}"
+        except Exception as e:
+            logger.exception("collection of %s v%s could not be run", did, v)
+            reason = f"{type(e).__name__}: {str(e)[:200]}"
+        finally:
+            with self._cv:
+                self._current = None
+        if not started:
+            return self.store.get(did, v)
+        try:
+            self._settle(did, v, reason)
+        finally:
+            self.store.push_version(did, v)
+        return self.store.get(did, v)
+
+    def _execute(self, did: str, v: int) -> int | None:
+        """Run the collection; return the worker's exit code (0 inline), or None when the
+        queue is stopping and the worker was not started."""
+        if self.mode is ProcessMode.INLINE:
+            _run_inline(self.store, did, v)
+            return 0
+        ctx = multiprocessing.get_context(self.start_method)
+        proc = ctx.Process(target=self._target, args=(str(self.store.root), did, v),
+                           name=f"collect-{did}-v{v}", daemon=True)
+        with self._cv:
+            if self._stopping:
+                return None  # shutting down: leave it queued for the restart sweep
+            self._proc = proc
+            proc.start()
+        try:
+            proc.join()
+        finally:
+            with self._cv:
+                self._proc = None
+        return proc.exitcode
+
+    def _settle(self, did: str, v: int, reason: str | None) -> None:
+        """Make sure a version that left the worker is final and has a `finished` event."""
+        meta = self.store.get(did, v)
+        if meta is None:
+            return
+        if meta.status in LIVE:
+            if self._stopping:
+                meta.error = INTERRUPTED
+            else:
+                meta.error = ("The collection worker stopped unexpectedly"
+                              + (f" ({reason})." if reason else "."))
+            meta.status, meta.finished_at = "failed", now_utc()
+            meta.agents = {a: "failed" if s == "running" else s for a, s in meta.agents.items()}
+            self.store.save(meta, push=False)  # pushed once by push_version
+        events = self.store.events(did, v)
+        if meta.status in ("done", "failed") and not any(e["type"] == "finished"
+                                                         for e in events):
+            self.store.append_event(did, v, {"type": "finished", "status": meta.status,
+                                             "error": meta.error})
