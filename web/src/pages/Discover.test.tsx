@@ -9,7 +9,7 @@ const meta: VersionMeta = {
   disease_id: 'MONDO_0004975', disease_name: 'Alzheimer disease', version: 1, status: 'done',
   agents: { opentargets: 'done', string: 'done', pathways: 'done', pubmed: 'done' },
   settings: {}, parent: null, changed: {}, trigger: 'seed', created_at: '', finished_at: '',
-  counts: null, best_auroc: null, error: null,
+  counts: null, best_auroc: null, error: null, gates: [],
 }
 
 const run: RunState = {

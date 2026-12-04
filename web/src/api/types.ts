@@ -25,6 +25,18 @@ export interface VersionMeta {
   counts: Record<string, number> | null
   best_auroc: number | null
   error: string | null
+  /** the data-sufficiency gates of the finished collection, [] before they ran */
+  gates: GateResult[]
+}
+
+/** One data-sufficiency gate result (pipeline/gates.py GateReport.to_dict());
+ *  `metrics.suggest` names the agent that could add more data. */
+export interface GateResult {
+  name: string
+  passed: boolean
+  metrics: Record<string, unknown>
+  flagged: string[]
+  message: string
 }
 
 /** One entry of GET /api/runs */
@@ -72,16 +84,10 @@ export interface StageEvent {
   message: string
 }
 
-/** A data-sufficiency gate (agents/gates.py GateReport); `metrics.suggest` names the agent
- *  that could add more data. */
-export interface GateEvent {
+/** A data-sufficiency gate result, as it is reported during the run. */
+export interface GateEvent extends GateResult {
   seq: number
   type: 'gate'
-  name: string
-  passed: boolean
-  metrics: Record<string, unknown>
-  flagged: string[]
-  message: string
 }
 
 export interface RunFinishedEvent {

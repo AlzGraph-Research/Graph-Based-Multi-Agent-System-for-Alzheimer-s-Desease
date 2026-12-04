@@ -20,6 +20,7 @@ const meta: VersionMeta = {
   counts: null,
   best_auroc: null,
   error: null,
+  gates: [],
 }
 
 const state: RunState = {

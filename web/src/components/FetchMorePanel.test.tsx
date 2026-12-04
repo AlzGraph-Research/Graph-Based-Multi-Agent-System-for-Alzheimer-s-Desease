@@ -30,7 +30,7 @@ const v = (n: number, over: Partial<VersionMeta> = {}): VersionMeta => ({
   disease_id: 'MONDO_0004975', disease_name: 'Alzheimer disease', version: n, status: 'done',
   agents: { opentargets: 'done', string: 'done', pathways: 'done', pubmed: 'done' },
   settings: SETTINGS, parent: n > 1 ? n - 1 : null, changed: {}, trigger: 'seed',
-  created_at: '', finished_at: '', counts: null, best_auroc: null, error: null, ...over,
+  created_at: '', finished_at: '', counts: null, best_auroc: null, error: null, gates: [], ...over,
 })
 
 function state(versions: VersionMeta[], selected: number, over: Partial<RunState> = {}): RunState {

@@ -91,7 +91,7 @@ describe('RunProgress', () => {
 const V1: VersionMeta = {
   disease_id: 'EFO_1', disease_name: 'D', version: 1, status: 'done', agents: {},
   settings: { partners_per_seed: 10 }, parent: null, changed: {}, trigger: 'user',
-  created_at: '', finished_at: null, counts: null, best_auroc: null, error: null,
+  created_at: '', finished_at: null, counts: null, best_auroc: null, error: null, gates: [],
 }
 
 function withRun(ui: ReactNode, setRun = vi.fn()) {

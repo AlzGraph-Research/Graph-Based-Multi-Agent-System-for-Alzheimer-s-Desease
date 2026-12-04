@@ -7,7 +7,7 @@ import { RunProvider, useRun } from './run'
 function version(n: number, status: VersionMeta['status'] = 'done'): VersionMeta {
   return { disease_id: 'D1', disease_name: 'Disease one', version: n, status, agents: {},
            settings: {}, parent: null, changed: {}, trigger: 'seed', created_at: '',
-           finished_at: null, counts: null, best_auroc: null, error: null }
+           finished_at: null, counts: null, best_auroc: null, error: null, gates: [] }
 }
 
 const RUNS: RunSummary[] = [
