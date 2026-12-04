@@ -164,3 +164,38 @@ def test_references_use_live_search_papers(tiny_kb):
     assert items[1]["title"] == "PMID 556"
     lit = next(b for b in _sec(doc, "hypotheses").blocks if b["type"] == "literature")
     assert [p["pmid"] for p in lit["papers"]] == ["557"]
+
+
+# -- inline citations: the same as the web's citeSegments (components/report/citations.ts) --
+REFS = {"11111111": 1, "22222222": 2}
+
+
+def _s(*ns):
+    return "<sup>" + ",".join(f"[{n}](#ref-{n})" for n in ns) + "</sup>"
+
+
+def test_cite_markdown_replaces_numbered_mentions_in_place():
+    from alzgraph.discovery.report import cite_markdown
+    assert cite_markdown("X (PMIDs: 11111111, 22222222) and Y [11111111].", REFS) == \
+        f"X{_s(1, 2)} and Y{_s(1)}."
+
+
+def test_cite_markdown_keeps_unnumbered_numbers_as_text():
+    from alzgraph.discovery.report import cite_markdown
+    assert cite_markdown("X (PMID: 11111111, 3).", REFS) == f"X{_s(1)} (PMID: 3)."
+    assert cite_markdown("Calcium [Ca2+] rises (PMID 5).", REFS) == \
+        "Calcium [Ca2+] rises (PMID 5)."
+
+
+def test_cite_markdown_appends_only_cites_not_mentioned():
+    from alzgraph.discovery.report import cite_markdown
+    assert cite_markdown("X (PMID: 11111111).", REFS, ["11111111", "22222222", "404"]) == \
+        f"X{_s(1)}.{_s(2)}"
+
+
+def test_markdown_never_shows_a_numbered_pmid_twice(tiny_kb):
+    md = report_markdown(_build(tiny_kb, abstract="Finding (PMID: 2) and forged (PMID: 77777777)."))
+    abstract = md.split("## Abstract", 1)[1].split("## 1.", 1)[0]
+    assert "(PMID: 2)" not in abstract and "Finding<sup>[1](#ref-1)</sup> and" in abstract
+    assert "(PMID: 77777777)" in abstract
+    assert "claim 1<sup>" in md and "claim 1 (PMID" not in md

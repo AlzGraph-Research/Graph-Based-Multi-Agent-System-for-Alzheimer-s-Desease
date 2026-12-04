@@ -4,6 +4,7 @@ Superscript citations and the References list come only from Critic-accepted car
 papers are shown as "retrieved literature (not reviewed by the Critic)" without numbers.
 """
 import math
+import re
 
 from pydantic import BaseModel
 
@@ -310,9 +311,57 @@ def build_report(kb: KnowledgeBase, result: DiscoveryResult, focus: Focus, versi
                      in_silico=IN_SILICO_LINE, sections=sections)
 
 
-def _sup(cites: list[str], numbers: dict[str, int]) -> str:
-    ns = sorted({numbers[c] for c in cites if c in numbers})
-    return "".join(f"<sup>[{n}](#ref-{n})</sup>" for n in ns)
+# Inline PMID mentions, as the web's citeSegments (web/src/components/report/citations.ts)
+# finds them: "PMID: 1", "(PMID 1)", "PMIDs: 1, 2" (optionally in brackets), or bare 7-8
+# digit numbers in brackets: "(12345678)", "[1234567, 7654321]".
+_MENTION = re.compile(
+    r"([(\[]\s*)?(\bPMIDs?\s*:?\s*)(\d+(?:\s*[,;]\s*\d+)*)(\s*[)\]])?"
+    r"|([(\[])\s*(\d{7,8}(?:\s*[,;]\s*\d{7,8})*)\s*([)\]])", re.IGNORECASE)
+
+
+def _sup(ns) -> str:
+    """One superscript group of reference numbers, linked to the References."""
+    return "<sup>" + ",".join(f"[{n}](#ref-{n})" for n in sorted(set(ns))) + "</sup>"
+
+
+def cite_markdown(text: str, numbers: dict[str, int], cites: list[str] | None = None) -> str:
+    """`text` with each mention of a numbered PMID replaced in place by its superscript (its
+    brackets and the space before it removed); PMIDs without a number stay as text. Then
+    `cites` that were not mentioned are appended as one group, so no citation shows twice.
+    The same rules as the web report's citeSegments."""
+    out: list[str] = []
+    shown: set[str] = set()
+    at = 0
+    for m in _MENTION.finditer(text):
+        prefixed = m.group(3) is not None
+        nums = re.findall(r"\d+", m.group(3) if prefixed else m.group(6))
+        numbered = [n for n in nums if n in numbers]
+        if not numbered:
+            continue  # left in place as text
+        open_ = (m.group(1) or "") if prefixed else m.group(5)
+        close = (m.group(4) or "") if prefixed else m.group(7)
+        wrapped = open_ != "" and close != ""
+        before = text[at:m.start()]
+        if wrapped or not open_:
+            before = before.rstrip()
+        out.append(before)
+        if not wrapped:
+            out.append(open_)  # a lone opening bracket belongs to the surrounding text
+        out.append(_sup(numbers[n] for n in numbered))
+        shown.update(numbered)
+        rest = [n for n in nums if n not in numbers]
+        if rest:
+            label = m.group(2) if prefixed else ""
+            out.append(f" {open_.strip() if wrapped else ''}{label}{', '.join(rest)}"
+                       f"{close.strip() if wrapped else ''}")
+        if not wrapped:
+            out.append(close)
+        at = m.end()
+    out.append(text[at:])
+    extra = [numbers[c] for c in cites or [] if c not in shown and c in numbers]
+    if extra:
+        out.append(_sup(extra))
+    return "".join(out)
 
 
 def _cell(c) -> str:
@@ -322,7 +371,7 @@ def _cell(c) -> str:
 def _block_md(b: dict, numbers: dict[str, int], bullets: bool) -> list[str]:
     t = b["type"]
     if t == "paragraph":
-        line = b["text"] + _sup(b["cites"], numbers)
+        line = cite_markdown(b["text"], numbers, b["cites"])
         return [("- " + line) if bullets else line, ""]
     if t == "note":
         return [f"> {b['text']}", ""]
@@ -339,11 +388,11 @@ def _block_md(b: dict, numbers: dict[str, int], bullets: bool) -> list[str]:
         c = b["card"]
         pm_num = {k: int(v) for k, v in b["ref_numbers"].items()}
         out = [f"### {c['gene']}", "", f"**Chain:** {' → '.join(c['chain'])}", "",
-               c["rationale"], ""]
+               cite_markdown(c["rationale"], pm_num), ""]
         if c["graph_evidence"]:
             out += ["**Graph evidence:**"] + [f"- {e}" for e in c["graph_evidence"]] + [""]
         if c["claims"]:
-            out += ["**Claims:**"] + [f"- {cl['text']}{_sup(cl['citations'], pm_num)}"
+            out += ["**Claims:**"] + [f"- {cite_markdown(cl['text'], pm_num, cl['citations'])}"
                                       for cl in c["claims"]] + [""]
         return out + [f"**Uncertainty:** {c['uncertainty']}", ""]
     if t == "literature":
