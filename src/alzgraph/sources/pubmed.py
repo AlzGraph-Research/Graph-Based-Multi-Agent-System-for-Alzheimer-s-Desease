@@ -1,4 +1,5 @@
 """PubMed: co-mention counts and evidence abstracts."""
+import os
 import time
 import xml.etree.ElementTree as ET
 
@@ -6,6 +7,8 @@ import requests
 
 from alzgraph.config import API_KEY, CALLER, EMAIL, EUTILS, PAPERS_PER_GENE, PUBMED_SLEEP
 from alzgraph.io import log, now_utc, read_json, write_json
+
+CACHE_SAVE_EVERY = 25
 
 
 def eutils(endpoint, params):
@@ -39,6 +42,12 @@ def disease_part(disease_name):
     return f'"{disease_name}"[Title/Abstract]'
 
 
+def _save_cache(path, cache):
+    tmp = path.with_name(path.name + ".tmp")
+    write_json(tmp, cache)
+    os.replace(tmp, path)
+
+
 def step_pubmed(ot, st, work, refresh):
     path = work / "pubmed_counts.json"
     if path.exists() and not refresh:
@@ -49,20 +58,27 @@ def step_pubmed(ot, st, work, refresh):
     n_disease = int(esearch(dpart)["count"])
     log(f"[4/7] PubMed: counting co-mentions for {len(genes)} genes "
         f"({'with' if API_KEY else 'WITHOUT'} API key) ...")
-    records, failed = {}, 0
-    for i, symbol in enumerate(genes, 1):
+    cache_path = work / "pubmed_counts_cache.json"
+    cache = read_json(cache_path) if cache_path.exists() else {}
+    todo = [s for s in genes if s not in cache]
+    failed = 0
+    for i, symbol in enumerate(todo, 1):
         try:
             n_co = int(esearch(f'"{symbol}"[Title/Abstract] AND ({dpart})')["count"])
             n_gene = int(esearch(f'"{symbol}"[Title/Abstract]')["count"])
         except Exception:
             failed += 1
             continue
-        records[symbol] = {"symbol": symbol, "gene_id": genes[symbol],
-                           "n_cooccurrence": n_co, "n_gene_total": n_gene}
+        cache[symbol] = {"n_cooccurrence": n_co, "n_gene_total": n_gene}
+        if i % CACHE_SAVE_EVERY == 0:
+            _save_cache(cache_path, cache)
         if i % 100 == 0:
-            log(f"      {i}/{len(genes)}")
+            log(f"      {i}/{len(todo)}")
+    if todo:
+        _save_cache(cache_path, cache)
+    records = [{"symbol": s, "gene_id": genes[s], **cache[s]} for s in genes if s in cache]
     out = {"source": "pubmed", "retrieved_at": now_utc(), "disease": ot["disease"],
-           "n_disease_papers": n_disease, "records": list(records.values())}
+           "n_disease_papers": n_disease, "records": records}
     write_json(path, out)
     log(f"      done, {failed} failed")
     return out
@@ -84,16 +100,17 @@ def parse_articles(xml_text):
     return papers
 
 
-def fetch_evidence(genes, disease_name, work):
+def fetch_evidence(genes, disease_name, work, k=PAPERS_PER_GENE):
     path = work / "pubmed_evidence.json"
     store = read_json(path) if path.exists() else {}
     dpart = disease_part(disease_name)
     for symbol in genes:
-        if symbol in store:
+        have = store.get(symbol)
+        if have and not (len(have["papers"]) < k and have["total_papers"] > len(have["papers"])):
             continue
         try:
             res = esearch(f'"{symbol}"[Title/Abstract] AND ({dpart})',
-                          retmax=PAPERS_PER_GENE, sort="relevance")
+                          retmax=k, sort="relevance")
             papers = []
             if res["idlist"]:
                 xml = eutils("efetch.fcgi", {"db": "pubmed", "id": ",".join(res["idlist"]),
