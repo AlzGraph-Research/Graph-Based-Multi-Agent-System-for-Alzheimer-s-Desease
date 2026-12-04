@@ -16,6 +16,7 @@ Store sharing between the API and a worker process:
 import logging
 import multiprocessing
 import threading
+import time
 from collections import deque
 from collections.abc import Callable
 from enum import Enum
@@ -33,6 +34,11 @@ STOP_TIMEOUT_S = 10.0
 MAX_RUN_S = 45 * 60  # wall-clock cap on one worker process
 TIMED_OUT = ("The collection timed out after 45 minutes and was stopped. "
              "Try again later or with fewer genes.")
+CHILD_TIMED_OUT = ("Timed out: the automatic follow-up ran past the 45-minute limit it shares "
+                   "with the run it follows, and was stopped. That run's data is kept.")
+JOIN_SLICE_S = 2.0  # how often the queue looks at a running worker's parent version
+BUSY_TEXT = ("A collection of this disease is still running. Wait for it to finish, then "
+             "ask again.")
 RUN_LIMIT_TEXT = "Today's run limit for the public demo is reached. Try again after 00:00 UTC."
 
 
@@ -50,14 +56,24 @@ class NotReady(Exception):
     of its versions is queued or running."""
 
 
-def _env_llm():
-    """The worker's own LLM, built from the environment like the API's (an LLM object cannot
-    cross the process boundary). None, so no automatic round, when it cannot be built."""
-    from alzgraph.agents.llm import llm_from_env
+def _build_llm(factory: Callable[[], object], store: RunStore, disease_id: str,
+               version: int):
+    """The Orchestrator's LLM from `factory`, or None (so no automatic round) when it cannot
+    be built: a bad LLM config never stops the collection; a `note` event says why."""
+    from alzgraph.agents.llm import redact_secrets
     try:
-        return llm_from_env()
-    except Exception:  # noqa: BLE001 - a bad LLM config must not stop the collection
-        logger.exception("the Orchestrator's LLM could not be built; no automatic round")
+        return factory()
+    except Exception as e:  # noqa: BLE001 - see the docstring
+        error = redact_secrets(f"{type(e).__name__}: {str(e)[:200]}")
+        logger.error("the Orchestrator's LLM could not be built (%s); no automatic round",
+                     error)
+        try:
+            store.append_event(disease_id, version, {
+                "type": "note", "message": f"The Orchestrator's language model could not be "
+                                           f"set up ({error}), so this run has no automatic "
+                                           f"fetch-more round."})
+        except Exception:  # noqa: BLE001
+            logger.exception("the LLM note of %s v%s could not be written", disease_id, version)
         return None
 
 
@@ -67,9 +83,13 @@ def run_in_child(root: str, disease_id: str, version: int) -> None:
     from alzgraph.pipeline.collect import collect_version
     logging.basicConfig(level=logging.INFO,
                         format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    from alzgraph.agents.llm import llm_from_env
     store = RunStore(Path(root), sweep=False)
+    # the worker builds its own LLM from the environment: an LLM object cannot cross the
+    # process boundary
+    llm = _build_llm(llm_from_env, store, disease_id, version)
     collect_version(store, disease_id, version,
-                    lambda e: store.append_event(disease_id, version, e), llm=_env_llm())
+                    lambda e: store.append_event(disease_id, version, e), llm=llm)
 
 
 def _stop(proc, timeout: float = STOP_TIMEOUT_S) -> None:
@@ -100,6 +120,7 @@ class CollectionQueue:
         self.llm_factory = llm_factory
         self._target: Callable[[str, str, int], None] = run_in_child
         self.max_run_s: float = MAX_RUN_S
+        self.join_slice_s: float = JOIN_SLICE_S
         self._cv = threading.Condition()
         self._pending: deque[tuple[str, int]] = deque()
         self._current: tuple[str, int] | None = None
@@ -120,7 +141,7 @@ class CollectionQueue:
                 done = self.store.default_version(disease_id)
                 if done is not None:
                     return done, False
-            active = self.store.active(disease_id)
+            active = self.store.active(disease_id) or self._running(disease_id)
             if active is not None:
                 return active, False
             return self._create(disease_id, disease_name, settings, parent, trigger), True
@@ -151,6 +172,9 @@ class CollectionQueue:
             if active is not None:
                 raise NotReady(f"v{active.version} of this disease is still {active.status}. "
                                f"Wait for it to finish, then ask again.")
+            if self._running(disease_id) is not None:
+                # its job is still on (an automatic follow-up may be about to start)
+                raise NotReady(BUSY_TEXT)
             parent = self.store.default_version(disease_id)
             if parent is None:
                 raise NotReady("This disease has no finished version to fetch more for yet.")
@@ -162,11 +186,28 @@ class CollectionQueue:
                parent: int | None, trigger: str) -> VersionMeta:
         return self.enqueue(disease_id, disease_name, settings, parent, trigger)[0]
 
+    def _running(self, disease_id: str) -> VersionMeta | None:
+        """The live version of the job running for `disease_id` (its automatic child once
+        that exists), or None when no job of the disease runs (caller holds the lock)."""
+        current = self._running_item()
+        if current is None or current[0] != disease_id:
+            return None
+        return self.store.get(*current)
+
+    def _running_item(self) -> tuple[str, int] | None:
+        """`_current`, or its automatic child once the job has created one: the version the
+        job is collecting now."""
+        if self._current is None:
+            return None
+        did, v = self._current
+        children = self._auto_children(did, v)
+        return (did, children[-1]) if children else self._current
+
     # -- queue view ---------------------------------------------------------------
     def queue_position(self, disease_id: str, version: int) -> int:
         """0 while running, 1.. while waiting, -1 when not in the queue."""
         with self._cv:
-            if self._current == (disease_id, version):
+            if self._running_item() == (disease_id, version):
                 return 0
             try:
                 return list(self._pending).index((disease_id, version)) + 1
@@ -175,8 +216,9 @@ class CollectionQueue:
 
     def rows(self) -> list[dict]:
         with self._cv:
-            items = ([self._current] if self._current else []) + list(self._pending)
-            first = 0 if self._current else 1
+            running = self._running_item()
+            items = ([running] if running else []) + list(self._pending)
+            first = 0 if running else 1
         out = []
         for pos, (did, v) in enumerate(items, start=first):
             meta = self.store.get(did, v)
@@ -250,7 +292,8 @@ class CollectionQueue:
         # asked for one: settle and push it with the version itself
         for n in [v, *self._auto_children(did, v)]:
             try:
-                self._settle(did, n, reason, error)
+                self._settle(did, n, reason, error if n == v or error is None
+                             else CHILD_TIMED_OUT)
             except Exception:
                 logger.exception("collection of %s v%s could not be settled", did, n)
                 self._fail_quietly(did, n)
@@ -284,8 +327,9 @@ class CollectionQueue:
         ran past `max_run_s` and was stopped, or None when the queue is stopping and the
         worker was not started."""
         if self.mode is ProcessMode.INLINE:
-            _run_inline(self.store, did, v,
-                        self.llm_factory() if self.llm_factory is not None else None)
+            llm = (_build_llm(self.llm_factory, self.store, did, v)
+                   if self.llm_factory is not None else None)
+            _run_inline(self.store, did, v, llm)
             return 0
         ctx = multiprocessing.get_context(self.start_method)
         proc = ctx.Process(target=self._target, args=(str(self.store.root), did, v),
@@ -297,7 +341,7 @@ class CollectionQueue:
             proc.start()
         timed_out = False
         try:
-            proc.join(self.max_run_s)
+            self._join(proc, did, v)
             if proc.is_alive():
                 timed_out = True
                 logger.error("collection of %s v%s ran past %.0f s; stopping it",
@@ -307,6 +351,30 @@ class CollectionQueue:
             with self._cv:
                 self._proc = None
         return "timeout" if timed_out else proc.exitcode
+
+    def _join(self, proc, did: str, v: int) -> None:
+        """Wait for the worker for at most `max_run_s`, in slices. As soon as the version
+        itself is done, push it once: the worker may go on with its automatic child for a
+        long time, and a restart meanwhile must not lose a finished version."""
+        deadline = time.monotonic() + self.max_run_s
+        pushed = False
+        while proc.is_alive():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            proc.join(min(self.join_slice_s, left))
+            if not pushed and proc.is_alive():
+                pushed = self._push_if_done(did, v)
+
+    def _push_if_done(self, did: str, v: int) -> bool:
+        try:
+            meta = self.store.get(did, v)
+            if meta is None or meta.status != "done":
+                return False
+            self.store.push_version(did, v)
+        except Exception:
+            logger.exception("finished %s v%s could not be pushed early", did, v)
+        return True
 
     def _settle(self, did: str, v: int, reason: str | None,
                 error: str | None = None) -> None:

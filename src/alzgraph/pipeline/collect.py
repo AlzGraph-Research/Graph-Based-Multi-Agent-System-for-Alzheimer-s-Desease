@@ -5,14 +5,13 @@ import dataclasses
 import json
 import logging
 import os
-import re
 import shutil
 import tempfile
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
-from alzgraph.agents.llm import LLM
+from alzgraph.agents.llm import LLM, redact_secrets
 from alzgraph.agents.prompts import for_disease
 from alzgraph.agents.schemas import CollectDecision
 from alzgraph.api.store import (AGENTS, EXTRA_EVIDENCE, ExtraEvidenceUnreadable, RunStore,
@@ -58,11 +57,10 @@ def rerun_plan(changed: set[str]) -> list[str]:
     return list(STEPS[start:])
 
 
-def fetch_more_settings(before: CollectSettings, agent: str,
-                        params: dict) -> tuple[CollectSettings, dict]:
-    """The settings and `changed` diff ({field: [old, new]}) of a fetch-more asking `agent`
-    to change `params` on a version collected with `before`. Raises ValueError for an unknown
-    agent, a field the agent may not change, a value out of range, or no change at all."""
+def check_fetch_more_params(agent: str, params: dict) -> None:
+    """Raise ValueError unless `agent` is known, `params` holds only fields that agent may
+    change, and `refresh` (when given) is a bool. Needs no version: the API checks a request
+    with it before admission."""
     if agent not in FETCH_MORE:
         raise ValueError(f"Unknown agent {agent!r}; choose one of {', '.join(FETCH_MORE)}.")
     extra = sorted(set(params) - FETCH_MORE[agent])
@@ -72,6 +70,23 @@ def fetch_more_settings(before: CollectSettings, agent: str,
     refresh = params.get(REFRESH, False)
     if not isinstance(refresh, bool):
         raise ValueError(f"{REFRESH} must be true or false, got {refresh!r}")
+
+
+def _same_value(a, b) -> bool:
+    return type(a) is type(b) and a == b  # True == 1, but a bool never equals an int field
+
+
+def fetch_more_settings(before: CollectSettings, agent: str,
+                        params: dict) -> tuple[CollectSettings, dict]:
+    """The settings and `changed` diff ({field: [old, new]}) of a fetch-more asking `agent`
+    to change `params` on a version collected with `before`. A param equal to the current
+    setting is dropped first (a model may echo current values). Raises ValueError for an
+    unknown agent, a field the agent may not change, a value out of range, or no change."""
+    current = {**before.to_dict(), REFRESH: False}  # not refreshing is the current state
+    params = {k: v for k, v in params.items()
+              if not (k in current and _same_value(current[k], v))}
+    check_fetch_more_params(agent, params)
+    refresh = params.get(REFRESH, False)
     after = dataclasses.replace(before, **{k: v for k, v in params.items() if k != REFRESH})
     after.validate()
     changed = before.diff(after)
@@ -358,11 +373,10 @@ def _collect(run: _Run, settings: CollectSettings, parent_meta: VersionMeta | No
     run.stage_event("snapshot", "done", "snapshot written")
 
 
-NO_LLM_NOTE = ("A data gate failed, but no language model is configured, so the Orchestrator "
+NO_LLM_NOTE = ("A data gate failed, but no language model is available, so the Orchestrator "
                "cannot ask an agent for more data.")
 AUTO_USED_NOTE = ("A data gate failed. This version is the run's automatic fetch-more round, "
                   "so the Orchestrator does not ask for more data again.")
-_KEY = re.compile(r"sk-[A-Za-z0-9_\-]{6,}")
 
 
 def _decision_input(meta: VersionMeta, settings: CollectSettings) -> str:
@@ -395,11 +409,12 @@ def _auto_round(run: _Run, settings: CollectSettings,
                              for_disease(meta.disease_name, meta.disease_id).collect,
                              _decision_input(meta, settings), CollectDecision)
     except Exception as e:  # noqa: BLE001 - a model failure never fails the version
+        error = redact_secrets(_error(e))
         logger.warning("the Orchestrator could not decide on %s v%s: %s",
-                       meta.disease_id, meta.version, _error(e))
+                       meta.disease_id, meta.version, error)
         run.emit({"type": "decision", "accepted": False,
-                  "reason": f"The Orchestrator could not decide "
-                            f"({_KEY.sub('sk-***', _error(e))}), so no more data is fetched."})
+                  "reason": f"The Orchestrator could not decide ({error}), so no more data "
+                            f"is fetched."})
         return None
     event = {"type": "decision", "action": dec.action, "agent": dec.agent,
              "params": dict(dec.params), "reason": dec.reason}

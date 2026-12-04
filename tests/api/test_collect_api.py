@@ -7,7 +7,7 @@ import pytest
 import requests
 from fastapi.testclient import TestClient
 
-from alzgraph.api import routes_collect
+from alzgraph.api import routes_collect, worker
 from alzgraph.api.app import create_app
 from alzgraph.api.store import INTERRUPTED, RunStore
 from alzgraph.api.worker import TIMED_OUT, CollectionQueue, ProcessMode
@@ -261,6 +261,87 @@ def test_process_auto_child_is_settled_and_pushed(tmp_path):
     assert child.status == "failed" and "exit code 3" in child.error
     assert store.events(NEW, child.version)[-1]["type"] == "finished"
     assert {p.parent.name for p in remote.pushed} == {f"v{meta.version}", f"v{child.version}"}
+
+
+def _child_with_slow_auto(root, did, version):
+    """The parent ends done, then its automatic child runs (much) longer than allowed."""
+    _child_done(root, did, version)
+    s = RunStore(root, sweep=False)
+    child = s.new_version(did, "Huntington disease", CollectSettings().to_dict(), version,
+                          "auto", changed={"papers_per_gene": [5, 6]})
+    child.status = "running"
+    s.save(child)
+    time.sleep(120)
+
+
+class ProcRemote(RecordingRemote):
+    """Records, per pushed path, whether the worker process was still running."""
+    def __init__(self):
+        super().__init__()
+        self.queue = None
+        self.while_running = []
+
+    def push(self, paths):
+        super().push(paths)
+        self.while_running.extend((p, self.queue._proc is not None) for p in paths)
+
+
+def test_process_parent_is_pushed_before_its_child_ends_and_child_times_out(tmp_path):
+    remote = ProcRemote()
+    store = RunStore(tmp_path / "pstore", remote=remote)
+    q = CollectionQueue(store, None, mode=ProcessMode.PROCESS)
+    remote.queue = q
+    q._target, q.max_run_s, q.join_slice_s = _child_with_slow_auto, 8.0, 0.1
+    meta, _ = q.enqueue(NEW, "Huntington disease", CollectSettings(), None, "user")
+    remote.pushed.clear()
+    out = q.run_next()
+
+    assert out.status == "done"  # the timeout during the child leaves the parent done
+    early = [p for p, running in remote.while_running if running]
+    vdir = store.version_dir(NEW, meta.version)
+    assert vdir / "meta.json" in early  # pushed while the child was still running
+    child = store.get(NEW, meta.version + 1)
+    assert child.status == "failed" and child.error == worker.CHILD_TIMED_OUT
+    assert "45-minute limit" in child.error
+    assert store.events(NEW, child.version)[-1]["status"] == "failed"
+    assert store.default_version(NEW).version == meta.version
+    assert multiprocessing.active_children() == []
+
+
+def test_running_auto_child_is_shown_and_blocks_admission(store):
+    q = CollectionQueue(store, None, mode=ProcessMode.INLINE)
+    parent = store.new_version(NEW, "Huntington disease", CollectSettings().to_dict(), None,
+                               "user")
+    parent.status = "done"
+    store.save(parent)
+    q._current = (NEW, parent.version)
+    # the job's version is done, its child not created yet: no new version is admitted
+    meta, created = q.enqueue(NEW, "Huntington disease", CollectSettings(), None, "user")
+    assert not created and meta.version == parent.version
+    with pytest.raises(worker.NotReady):
+        q.fetch_more(NEW, lambda p: (CollectSettings(papers_per_gene=6),
+                                     {"papers_per_gene": [5, 6]}))
+    child = store.new_version(NEW, "Huntington disease", CollectSettings().to_dict(),
+                              parent.version, "auto")
+    child.status = "running"
+    store.save(child)
+    assert q.rows() == [{"disease_id": NEW, "version": child.version, "position": 0,
+                         "status": "running"}]
+    assert q.queue_position(NEW, child.version) == 0
+    assert q.enqueue(NEW, "Huntington disease", CollectSettings(), None,
+                     "user")[0].version == child.version
+    assert len(store.versions(NEW)) == 2
+
+
+def test_inline_broken_llm_config_does_not_fail_the_collection(store, fake_steps):
+    def broken():
+        raise RuntimeError("missing required environment variable LLM_MODEL")
+    q = CollectionQueue(store, None, mode=ProcessMode.INLINE, llm_factory=broken)
+    meta, _ = q.enqueue(NEW, "Huntington disease", CollectSettings(), None, "user")
+    assert q.run_next().status == "done"
+    notes = [e for e in store.events(NEW, meta.version) if e["type"] == "note"]
+    assert "could not be set up" in notes[0]["message"] and "LLM_MODEL" in notes[0]["message"]
+    assert len(store.versions(NEW)) == 1
 
 
 def test_inline_auto_round_uses_the_llm_factory(store, fake_steps):

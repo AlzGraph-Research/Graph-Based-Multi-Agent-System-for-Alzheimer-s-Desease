@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, field_validator
 from sse_starlette.sse import EventSourceResponse
 
 from alzgraph.agents.evidence import search_literature
-from alzgraph.pipeline.collect import FETCH_MORE, REFRESH, fetch_more_settings
+from alzgraph.pipeline.collect import FETCH_MORE, check_fetch_more_params, fetch_more_settings
 from alzgraph.pipeline.settings import CollectSettings
 from alzgraph.sources import opentargets
 
@@ -86,13 +86,10 @@ def _take_question(limits, session: dict) -> dict | None:
 
 def _settings_plan(agent: str, params: dict):
     """The fetch-more plan for `params`: parent version -> (new settings, changed diff)."""
-    extra = sorted(set(params) - FETCH_MORE[agent])
-    if extra:
-        raise HTTPException(400, f"The {agent} agent cannot change {', '.join(extra)}; it "
-                                 f"can change {', '.join(sorted(FETCH_MORE[agent]))}.")
-    refresh = params.get(REFRESH, False)
-    if not isinstance(refresh, bool):
-        raise HTTPException(400, f"{REFRESH} must be true or false, got {refresh!r}")
+    try:  # checked before the admission lock: a bad request never waits for it
+        check_fetch_more_params(agent, params)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
 
     def plan(parent):
         return fetch_more_settings(CollectSettings.from_dict(parent.settings), agent, params)

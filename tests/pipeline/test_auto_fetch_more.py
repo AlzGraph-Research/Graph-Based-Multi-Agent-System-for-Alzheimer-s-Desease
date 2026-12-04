@@ -150,3 +150,26 @@ def test_collect_decision_schema_is_strict_compatible():
         '{"seed_min_score": null, "max_seeds": null, "partners_per_seed": null, '
         '"string_min_score": null, "include_kegg": true, "refresh": null, '
         '"papers_per_gene": null}}').params == {"include_kegg": True}
+
+
+def test_echoed_current_values_are_dropped(store, fake_steps):
+    # the model also repeats papers_per_gene (a pubmed field) at its current value
+    llm = FakeLLM({"orchestrator": [_decide(params={
+        "partners_per_seed": 20, "papers_per_gene": CollectSettings().papers_per_gene,
+        "refresh": False})]})
+    _run(store, _new(store), llm)
+    child = store.get(DID, 2)
+    assert child.trigger == "auto"
+    assert child.changed == {"partners_per_seed": [CollectSettings().partners_per_seed, 20]}
+
+
+def test_llm_errors_are_redacted_in_log_and_trace(store, fake_steps, monkeypatch, caplog):
+    monkeypatch.setenv("LLM_API_KEY", "plainsecretvalue42")
+    llm = FakeLLM({"orchestrator": [RuntimeError(
+        "auth failed for plainsecretvalue42, sk-proj-abcdef123456 and Bearer abc.def-ghi")]})
+    _, events = _run(store, _new(store), llm)
+    decision, = _of(events, "decision")
+    text = decision["reason"] + caplog.text
+    assert "RuntimeError" in decision["reason"] and "auth failed" in caplog.text
+    for secret in ("plainsecretvalue42", "sk-proj-abcdef123456", "abc.def-ghi"):
+        assert secret not in text
