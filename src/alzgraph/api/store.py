@@ -1,5 +1,6 @@
 """Versioned, file-backed run store for the web platform."""
 import json
+import logging
 import math
 import os
 import shutil
@@ -14,6 +15,8 @@ from alzgraph.agents.findings import Findings, load_findings
 from alzgraph.agents.kb import KnowledgeBase
 from alzgraph.io import now_utc
 from alzgraph.snapshot import load_snapshot
+
+logger = logging.getLogger(__name__)
 
 AGENTS = ("opentargets", "string", "pathways", "pubmed")
 Status = Literal["queued", "running", "done", "failed"]
@@ -89,10 +92,15 @@ def _parse_events(text: str) -> list[dict]:
     return out
 
 
+class ExtraEvidenceUnreadable(Exception):
+    """A version's evidence_extra.json exists but cannot be read; it is never overwritten."""
+
+
 def _changed(settings: dict, parent: dict | None) -> dict:
+    """The settings that differ from the parent's, as {field: [old, new]}."""
     if parent is None:
         return {}
-    return {k: v for k, v in settings.items() if parent.get(k) != v}
+    return {k: [parent.get(k), v] for k, v in settings.items() if parent.get(k) != v}
 
 
 def _with_extra_evidence(evidence: dict, extra: dict) -> dict:
@@ -219,8 +227,8 @@ class RunStore:
     def new_version(self, disease_id: str, disease_name: str, settings: dict,
                     parent: int | None, trigger: str,
                     changed: dict | None = None) -> VersionMeta:
-        """Create a queued version. `changed` defaults to the settings that differ from the
-        parent's; a fetch-more passes its own diff ({field: [old, new]})."""
+        """Create a queued version. `changed` ({field: [old, new]}) defaults to the settings
+        that differ from the parent's; a fetch-more passes its own diff."""
         with self._lock(self.root / "runs" / disease_id):
             existing = self.versions(disease_id)
             n = existing[-1].version + 1 if existing else 1
@@ -300,7 +308,12 @@ class RunStore:
                 gen = self._kb_gen.get(key, 0)
             snap = load_snapshot(self.snapshot_path(disease_id, version))
             kb = KnowledgeBase.from_snapshot(snap)
-            extra = self.extra_evidence(disease_id, version)
+            try:
+                extra = self.extra_evidence(disease_id, version)
+            except ExtraEvidenceUnreadable:
+                logger.error("%s of %s v%s cannot be read; serving the version without it",
+                             EXTRA_EVIDENCE, disease_id, version)
+                extra = {}
             if extra:
                 kb = replace(kb, evidence=_with_extra_evidence(kb.evidence, extra))
             with self._kb_lock:
@@ -326,18 +339,34 @@ class RunStore:
         return self.version_dir(disease_id, version) / EXTRA_EVIDENCE
 
     def extra_evidence(self, disease_id: str, version: int) -> dict:
-        """Papers added to a done version by targeted searches, {gene: [paper, ...]}."""
-        data = self._read_json(self._extra_path(disease_id, version))
-        return data if isinstance(data, dict) else {}
+        """Papers added to a done version by targeted searches, {gene: [paper, ...]}.
+        Raises ExtraEvidenceUnreadable for a file that exists but cannot be parsed."""
+        path = self._extra_path(disease_id, version)
+        if not path.exists():
+            return {}
+        data = self._read_json(path)
+        if not isinstance(data, dict) or not all(isinstance(v, list) for v in data.values()):
+            raise ExtraEvidenceUnreadable(f"{path} is not a {{gene: [paper, ...]}} JSON object")
+        return data
+
+    def set_extra_evidence(self, disease_id: str, version: int, extra: dict) -> None:
+        """Write a version's extra evidence (a collection carrying its parent's forward;
+        pushed with the version by push_version)."""
+        self._write_json(self._extra_path(disease_id, version), extra)
 
     def add_evidence(self, disease_id: str, version: int, gene: str, papers: list[dict]) -> int:
         """Append papers for `gene` to a version's extra evidence and return how many were
         new (not already in the version's evidence or extras, by pmid). The snapshot and
         meta are never touched; the cached KnowledgeBase is dropped so the next load merges
-        the additions."""
+        the additions. Raises ExtraEvidenceUnreadable (and writes nothing) when the existing
+        file cannot be read."""
         path = self._extra_path(disease_id, version)
         with self._lock(path):
-            extra = self.extra_evidence(disease_id, version)
+            try:
+                extra = self.extra_evidence(disease_id, version)
+            except ExtraEvidenceUnreadable:
+                logger.error("%s cannot be read; refusing to overwrite it", path)
+                raise
             known = self.kb(disease_id, version).evidence.get(gene) or {}
             seen = {str(p.get("pmid")) for p in [*(known.get("papers") or []),
                                                   *extra.get(gene, [])]}

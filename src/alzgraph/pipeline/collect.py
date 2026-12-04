@@ -9,7 +9,8 @@ import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
-from alzgraph.api.store import AGENTS, RunStore, VersionMeta, best_auroc
+from alzgraph.api.store import (AGENTS, EXTRA_EVIDENCE, ExtraEvidenceUnreadable, RunStore,
+                                VersionMeta, best_auroc)
 from alzgraph.graph.build import build_graph
 from alzgraph.io import now_utc, read_json, write_json
 from alzgraph.pipeline.gates import sufficiency
@@ -215,10 +216,26 @@ def _version_evidence(evidence: dict, genes: list, k: int) -> dict:
             for g in genes if evidence.get(g)}
 
 
+def _carry_extra_evidence(store: RunStore, meta: VersionMeta, parent_version: int, G) -> None:
+    """Papers users added to the parent by targeted searches stay with the new version, for
+    the genes still in its graph (loading the version merges them, deduplicated by pmid)."""
+    try:
+        extra = store.extra_evidence(meta.disease_id, parent_version)
+    except ExtraEvidenceUnreadable:
+        logger.error("added papers of %s v%s cannot be read; they are not carried forward",
+                     meta.disease_id, parent_version)
+        return
+    kept = {g: papers for g, papers in extra.items()
+            if g in G and G.nodes[g].get("node_type") == "gene"}
+    if kept:
+        store.set_extra_evidence(meta.disease_id, meta.version, kept)
+
+
 def _discard_outputs(store: RunStore, meta: VersionMeta) -> None:
-    """A failed version never keeps a snapshot or raw/ files."""
+    """A failed version never keeps a snapshot, raw/ files or carried-forward papers."""
     vdir = store.version_dir(meta.disease_id, meta.version)
     store.snapshot_path(meta.disease_id, meta.version).unlink(missing_ok=True)
+    (vdir / EXTRA_EVIDENCE).unlink(missing_ok=True)
     shutil.rmtree(vdir / "raw", ignore_errors=True)
 
 
@@ -298,6 +315,8 @@ def _collect(run: _Run, settings: CollectSettings, parent_meta: VersionMeta | No
 
     run.stage_event("snapshot", "running", "writing the snapshot")
     vdir.mkdir(parents=True, exist_ok=True)
+    if parent is not None:
+        _carry_extra_evidence(store, meta, parent.version, G)
     raw = vdir / "raw"
     raw.mkdir(exist_ok=True)
     files = [name for agent in AGENTS for name in _agent_files(agent, settings)]

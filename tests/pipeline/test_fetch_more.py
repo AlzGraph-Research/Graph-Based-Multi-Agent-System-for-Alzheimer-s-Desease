@@ -176,3 +176,14 @@ def test_papers_only_reuses_everything_from_snapshot_without_raw(store, fake_ste
     assert sorted(p.name for p in raw2.iterdir()) == sorted(
         ["opentargets.json", "string.json", "reactome.json", "kegg.json",
          "pubmed_counts.json"])
+
+
+def test_user_added_papers_carry_forward_for_genes_still_in_the_graph(store, fake_steps):
+    first, _ = _run(store, _new(store))
+    paper = {"pmid": "900", "title": "added", "abstract": "x"}
+    store.set_extra_evidence(DID, 1, {"P0": [paper], "GONE": [paper]})
+    child = _child(store, first, {"papers_per_gene": [5, 6]}, papers_per_gene=6)
+    out, _ = _run(store, child)
+    assert out.status == "done", out.error
+    assert store.extra_evidence(DID, 2) == {"P0": [paper]}
+    assert "900" in [p["pmid"] for p in store.kb(DID, 2).evidence["P0"]["papers"]]

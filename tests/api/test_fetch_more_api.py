@@ -227,3 +227,69 @@ def test_targeted_pubmed_network_error_502(app, c, monkeypatch):
     assert r.status_code == 502
     assert "PubMed" in r.json()["detail"] and "eutils" not in r.json()["detail"]
     assert not (app.state.store.version_dir(DID, 1) / "evidence_extra.json").exists()
+
+
+# -- fix round 1 --------------------------------------------------------------------------
+def test_targeted_papers_carry_forward_to_a_fetch_more_version(app, c, searched, fake_steps):
+    store = app.state.store
+    assert _target(c).json() == {"added": 2}
+    assert c.post(URL, json={"agent": "pubmed",
+                             "params": {"papers_per_gene": 9}}).status_code == 202
+    out = app.state.collect.run_next()
+    assert out.status == "done", out.error
+    assert store.default_version(DID).version == 2
+    pmids = [p["pmid"] for p in store.kb(DID, 2).evidence["P0"]["papers"]]
+    assert "101" in pmids and "102" in pmids
+    assert store.extra_evidence(DID, 2) == store.extra_evidence(DID, 1)
+
+
+def test_targeted_pubmed_502_spends_no_question(app, c, monkeypatch):
+    def down(gene, topic, disease_name, k=5, strict=False):
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr(routes_collect, "search_literature", down)
+    q = app.state.limits.questions.remaining()
+    assert _target(c).status_code == 502
+    assert app.state.limits.questions.remaining() == q
+    assert app.state.limits.gate.session_remaining(app.state.sessions.get(SID["X-Session-Id"])) \
+        == app.state.limits.gate.session_limit
+
+
+def test_targeted_pubmed_daily_slot_gone_meanwhile(app, c, monkeypatch):
+    limits = app.state.limits
+
+    def racing(gene, topic, disease_name, k=5, strict=False):
+        while limits.questions.take():  # other requests use the last slots meanwhile
+            pass
+        return [dict(p) for p in PAPERS]
+
+    monkeypatch.setattr(routes_collect, "search_literature", racing)
+    assert _target(c).json()["status"] == "daily"
+    assert not (app.state.store.version_dir(DID, 1) / "evidence_extra.json").exists()
+
+
+def test_targeted_pubmed_gene_with_enough_papers_400(app, c, searched, monkeypatch):
+    monkeypatch.setattr(routes_collect, "TARGETED_MAX", 1)  # P0 already has 1 paper
+    q = app.state.limits.questions.remaining()
+    r = _target(c)
+    assert r.status_code == 400 and "P0" in r.json()["detail"]
+    assert searched == [] and app.state.limits.questions.remaining() == q
+
+
+def test_targeted_pubmed_unreadable_extras_are_not_overwritten(app, c, searched):
+    path = app.state.store.version_dir(DID, 1) / "evidence_extra.json"
+    path.write_text("{not json", encoding="utf-8")
+    q = app.state.limits.questions.remaining()
+    r = _target(c)
+    assert r.status_code == 503 and "papers" in r.json()["detail"]
+    assert path.read_text(encoding="utf-8") == "{not json"
+    assert searched == [] and app.state.limits.questions.remaining() == q
+    # the version still loads, without the unreadable additions
+    assert [p["pmid"] for p in app.state.store.kb(DID, 1).evidence["P0"]["papers"]] == ["1"]
+
+
+def test_foreign_param_is_400_even_while_a_run_is_active(app, c):
+    assert c.post(URL, json={"agent": "string",
+                             "params": {"partners_per_seed": 25}}).status_code == 202
+    r = c.post(URL, json={"agent": "string", "params": {"max_seeds": 100}})
+    assert r.status_code == 400

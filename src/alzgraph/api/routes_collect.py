@@ -18,6 +18,7 @@ from . import serialize
 from .routes_ask import _session_id
 from .routes_runs import _disease, _version, valid_disease_id
 from .sse import event_stream
+from .store import ExtraEvidenceUnreadable
 from .worker import NotReady, RunLimitReached
 
 log = logging.getLogger(__name__)
@@ -27,6 +28,8 @@ SEARCH_CACHE_SIZE = 256
 MAX_QUERY = 200
 SEARCH_DOWN = "Open Targets could not be reached. Try the search again in a moment."
 PUBMED_DOWN = "PubMed could not be reached. Try the search again in a moment."
+EXTRA_UNREADABLE = ("The papers added to this version earlier cannot be read right now, so "
+                    "no more can be added. Try again later.")
 # a targeted search asks PubMed for the gene's papers it already has plus this many more
 TARGETED_MORE, TARGETED_MAX = 5, 40
 
@@ -60,14 +63,24 @@ def _refusal(status: str, message: str) -> dict:
     return {"status": status, "message": message, "result": None}
 
 
-def _admit_question(limits, session: dict) -> dict | None:
-    """Take a question slot (session, then daily) or return the refusal."""
+DAILY_TEXT = "Today's question limit for the public demo is reached. Try again after 00:00 UTC."
+
+
+def _question_refusal(limits, session: dict) -> dict | None:
+    """The refusal when no question is left (session, then daily); None when one is."""
     if limits.gate.session_remaining(session) <= 0:
         return _refusal("session",
                         f"You have used this session's {limits.gate.session_limit} questions.")
+    if limits.questions.remaining() <= 0:
+        return _refusal("daily", DAILY_TEXT)
+    return None
+
+
+def _take_question(limits, session: dict) -> dict | None:
+    """Spend the question after the work succeeded; the daily refusal when the last slot
+    went to another request meanwhile."""
     if not limits.questions.take():
-        return _refusal("daily", "Today's question limit for the public demo is reached. "
-                                 "Try again after 00:00 UTC.")
+        return _refusal("daily", DAILY_TEXT)
     session["questions_used"] = int(session.get("questions_used", 0)) + 1
     return None
 
@@ -175,17 +188,31 @@ def build_router() -> APIRouter:
         kb = store.kb(did, meta.version)
         if gene not in kb.G or kb.G.nodes[gene].get("node_type") != "gene":
             raise HTTPException(400, f"{gene[:64]!r} is not a gene in v{meta.version}.")
-        refusal = _admit_question(state.limits, state.sessions.get(sid))
+        have = len((kb.evidence.get(gene) or {}).get("papers") or [])
+        if have >= TARGETED_MAX:
+            raise HTTPException(400, f"{gene} already has {have} papers, the most a search "
+                                     f"can add up to.")
+        try:
+            store.extra_evidence(did, meta.version)  # readable, so the add cannot fail late
+        except ExtraEvidenceUnreadable:
+            raise HTTPException(503, EXTRA_UNREADABLE)
+        session = state.sessions.get(sid)
+        refusal = _question_refusal(state.limits, session)
         if refusal is not None:
             return refusal
-        have = len((kb.evidence.get(gene) or {}).get("papers") or [])
         try:
             papers = search_literature(gene, None, kb.disease_name,
                                        k=min(have + TARGETED_MORE, TARGETED_MAX), strict=True)
         except Exception as e:  # noqa: BLE001 - any PubMed failure is an outage to the user
             log.warning("targeted PubMed search failed: %s: %s", type(e).__name__, e)
-            raise HTTPException(502, PUBMED_DOWN)
-        return {"added": store.add_evidence(did, meta.version, gene, papers)}
+            raise HTTPException(502, PUBMED_DOWN)  # no question is spent
+        refusal = _take_question(state.limits, session)
+        if refusal is not None:
+            return refusal
+        try:
+            return {"added": store.add_evidence(did, meta.version, gene, papers)}
+        except ExtraEvidenceUnreadable:
+            raise HTTPException(503, EXTRA_UNREADABLE)
 
     @r.get("/runs/{did}/v/{n}/events")
     def events(request: Request, did: str, n: int, last_event_id: str | None = Header(None)):

@@ -124,3 +124,10 @@ def test_events_skip_an_undecodable_line(store):
         f.write("not json\n")
     store.append_event(DID, 2, {"i": 1})
     assert [e["i"] for e in store.events(DID, 2)] == [0, 1]
+
+
+def test_new_version_records_changes_as_old_new_pairs(store):
+    v2 = store.new_version(DID, "Test disease", {"max_seeds": 100}, 1, "user")
+    assert v2.changed == {"max_seeds": [None, 100]}
+    v3 = store.new_version(DID, "Test disease", {"max_seeds": 100}, None, "user")
+    assert v3.changed == {}

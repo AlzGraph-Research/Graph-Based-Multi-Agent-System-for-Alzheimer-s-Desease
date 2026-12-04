@@ -18,7 +18,7 @@ export interface VersionMeta {
   agents: Partial<Record<AgentName, RunStatus>>
   settings: Record<string, unknown>
   parent: number | null
-  changed: Record<string, unknown>
+  changed: Record<string, [unknown, unknown]>
   trigger: Trigger
   created_at: string
   finished_at: string | null

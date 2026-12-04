@@ -42,7 +42,7 @@ def _result(tiny_kb, cards, abstract="Finding (PMID: 2) and forged (PMID: 777777
 def _build(kb, cards=None, **kw):
     cards = [_card("P0", ["1"]), _card("Q0", ["2"])] if cards is None else cards
     res = _result(kb, cards, **kw)
-    return build_report(kb, res, Focus(), _meta(), [_meta(), _meta(2, "user", {"k": 1})])
+    return build_report(kb, res, Focus(), _meta(), [_meta(), _meta(2, "user", {"k": [0, 1]})])
 
 
 def _sec(doc, sid):
@@ -140,13 +140,12 @@ def test_empty_hypotheses_section_explains(tiny_kb):
 
 
 def test_version_rows():
-    rows = version_rows([_meta(), _meta(2, "user", {"seed_min_score": 0.5}, auroc=None)])
-    assert rows[1] == {"version": 2, "trigger": "user", "changed": "seed_min_score=0.5",
+    rows = version_rows([_meta(), _meta(2, "fetch_more", {"seed_min_score": [0.3, 0.5],
+                                                          "refresh": [False, True]},
+                                        auroc=None)])
+    assert rows[1] == {"version": 2, "trigger": "fetch_more",
+                       "changed": "refresh=False→True, seed_min_score=0.3→0.5",
                        "nodes": 30, "edges": 60, "seeds": 12, "best_auroc": None}
-    # a fetch-more records [old, new] pairs
-    fm = version_rows([_meta(3, "fetch_more", {"refresh": [False, True],
-                                                "partners_per_seed": [10, 25]})])
-    assert fm[0]["changed"] == "partners_per_seed=10→25, refresh=False→True"
 
 
 def test_references_use_live_search_papers(tiny_kb):
