@@ -1,6 +1,7 @@
 import type { RouteObject } from 'react-router'
 import { Shell } from '@/layout/Shell'
 import { Discover } from '@/pages/Discover'
+import { Guide } from '@/pages/Guide'
 import { Home } from '@/pages/Home'
 import { LazyAgentPage, LazyAsk, LazyGraphPage, LazyReport } from '@/pages/lazy'
 import { Placeholder } from '@/pages/Placeholder'
@@ -18,6 +19,7 @@ export const routes: RouteObject[] = [
       { index: true, element: <Home /> },
       { path: 'collect/:agent', element: <LazyAgentPage /> },
       { path: 'graph', element: <LazyGraphPage /> },
+      { path: 'guide', element: <Guide /> },
       { path: 'discover', element: <Discover /> },
       { path: 'reports', element: <Reports /> },
       { path: 'reports/:discoveryId', element: <LazyReport /> },

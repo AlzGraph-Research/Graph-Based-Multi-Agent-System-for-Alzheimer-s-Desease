@@ -15,6 +15,12 @@ is preloaded, and any other disease known to Open Targets can be collected live.
 https://huggingface.co/spaces/daffakautsar/alzgraph). The Space sleeps after an hour without
 visitors, so the first visit after that takes 1–3 minutes.
 
+**New to the app?** Read the in-app guide,
+**[How to use AlzGraph](https://daffakautsar-alzgraph.hf.space/guide)** (also linked at the top
+of the sidebar). It shows how to study a new disease, explore one that is already collected,
+fetch more data when it is not enough, read the data versions, and use the results. You need
+only a web browser.
+
 ![Home page of AlzGraph](docs/images/home.png)
 
 ---
@@ -262,8 +268,8 @@ The agents plan, query the knowledge graph and check every citation before answe
 
 ## 9. The web app at a glance
 
-The sidebar follows the research workflow from top to bottom, under a disease and version
-selector:
+The sidebar follows the research workflow from top to bottom, under a **How to use** link
+and a disease and version selector:
 
 | Group | Page | What it shows |
 |---|---|---|
@@ -284,7 +290,7 @@ limit. On top of that:
 - One job runs at a time; the others wait in a visible queue.
 - 3 collection runs per UTC day (`APP_DAILY_RUNS`). The automatic fetch-more round uses its run's
   slot.
-- 5 questions per browser session (`APP_SESSION_LIMIT`).
+- 5 questions, discoveries or targeted searches per browser session (`APP_SESSION_LIMIT`).
 - 20 questions, discoveries and targeted PubMed searches per UTC day, shared by all visitors
   (`APP_DAILY_LIMIT`).
 - Each discovery is capped at 24 LLM calls, 20 tool calls and 5 cards. Each chat question is
@@ -350,7 +356,7 @@ Deploying to a Hugging Face Space: see [deploy/hf-space/README.md](deploy/hf-spa
 | `ORCHESTRATOR_MODEL` | `LLM_MODEL` | Optional separate model for the Orchestrator. |
 | `NCBI_API_KEY`, `NCBI_EMAIL` | unset | PubMed E-utilities. |
 | `HF_TOKEN`, `ALZGRAPH_HF_DATASET` | unset | Sync the run store with a private HF dataset; unset means local only. |
-| `APP_SESSION_LIMIT` | `5` | Chat questions per browser session. |
+| `APP_SESSION_LIMIT` | `5` | Questions, discoveries and targeted PubMed searches per browser session. |
 | `APP_DAILY_LIMIT` | `20` | Questions, discoveries and targeted PubMed searches per UTC day, for the whole app. |
 | `APP_DAILY_RUNS` | `3` | Collection runs (new disease or fetch-more) per UTC day. |
 

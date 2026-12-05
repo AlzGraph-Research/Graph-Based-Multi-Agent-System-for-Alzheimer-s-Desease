@@ -70,9 +70,18 @@ export function Sidebar() {
       <Link to={{ pathname: '/', search }} className="mb-0.5 font-serif text-[1.35rem] leading-tight text-ink">
         AlzGraph
       </Link>
-      <p className="mb-5 text-[0.72rem] leading-snug text-ink-muted">
+      <p className="mb-3 text-[0.72rem] leading-snug text-ink-muted">
         Graph-based multi-agent discovery of disease mechanisms
       </p>
+      <NavLink
+        to={{ pathname: '/guide', search }}
+        className={({ isActive }) => cn(
+          '-mx-2 mb-4 rounded-sm border-l-2 border-transparent px-2 py-[0.3rem] text-[0.84rem] text-primary transition-colors hover:bg-accent',
+          isActive && 'border-primary bg-white font-semibold hover:bg-white',
+        )}
+      >
+        How to use →
+      </NavLink>
 
       <DiseaseSelector />
       <VersionPicker />
