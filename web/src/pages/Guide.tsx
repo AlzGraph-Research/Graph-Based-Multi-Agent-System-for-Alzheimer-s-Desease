@@ -48,7 +48,7 @@ function Section({ id, title, children }: { id: string; title: string; children:
   return (
     <section className="mt-10" aria-labelledby={id}>
       <h2 id={id} className="font-serif text-[1.35rem] font-semibold">{title}</h2>
-      <div className="prose-serif mt-2 max-w-[44rem]">{children}</div>
+      <div className="prose-serif mt-2 max-w-[44rem] [&_li]:mt-1.5 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6">{children}</div>
     </section>
   )
 }
