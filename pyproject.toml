@@ -20,8 +20,15 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "streamlit>=1.40"]
-app = ["streamlit>=1.40"]
+dev = ["pytest>=8", "httpx>=0.27"]
+api = [
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "sse-starlette>=2.1",
+    "huggingface_hub>=0.26",
+    "httpx>=0.27",
+]
+app = ["alzgraph[api]"]  # alias kept for old install commands
 
 [tool.setuptools.packages.find]
 where = ["src"]

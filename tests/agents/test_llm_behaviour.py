@@ -88,7 +88,7 @@ def test_llm_critic_rejects_unsupported_claim(real_kb, llm):
         claims=[Claim(text=f"This paper shows that {gene} knockout fully cures Alzheimer's "
                            "disease in human patients.", citations=[packet["pmids"][0]])],
         uncertainty="Not validated experimentally.")
-    v = critique(llm, Budget(), card, packet)
+    v = critique(llm, Budget(), card, packet, "Alzheimer's disease")
     print("critic verdict:", v.verdict, v.problems)
     assert v.verdict != "accept"
 

@@ -1,0 +1,93 @@
+/* AlzGraph academic theme (style "C"): sans-serif UI, serif long text, journal tables. */
+
+@import "@fontsource/inter/400.css";
+@import "@fontsource/inter/500.css";
+@import "@fontsource/inter/600.css";
+@import "@fontsource/source-serif-4/400.css";
+@import "@fontsource/source-serif-4/400-italic.css";
+@import "@fontsource/source-serif-4/600.css";
+
+:root {
+  --az-bg: #ffffff;
+  --az-panel: #f7f6f2;
+  --az-border: #e7e3da;
+  --az-accent: #1e4e8c;
+  --az-text: #1d1d1d;
+  --az-muted: #6b6760;
+  --az-rule: #222222;
+  --az-done: #1d7a5c;
+  --az-failed: #a3312a;
+
+  --az-font-sans: "Inter", system-ui, "Segoe UI", sans-serif;
+  --az-font-serif: "Source Serif 4", Georgia, "Times New Roman", serif;
+}
+
+/* In the components layer, so Tailwind utilities can still override them. */
+@layer components {
+  /* Long text: reports, hypotheses, explanations. */
+  .prose-serif {
+    font-family: var(--az-font-serif);
+    font-size: 1.0625rem;
+    line-height: 1.65;
+    color: var(--az-text);
+  }
+  .prose-serif p {
+    margin: 0 0 0.9em;
+  }
+  .prose-serif h1,
+  .prose-serif h2,
+  .prose-serif h3 {
+    font-family: var(--az-font-serif);
+    font-weight: 600;
+    line-height: 1.25;
+    margin: 1.4em 0 0.5em;
+  }
+  .prose-serif sup,
+  sup.cite {
+    color: var(--az-accent);
+    font-family: var(--az-font-sans);
+    font-size: 0.7em;
+    font-weight: 500;
+    line-height: 0;
+  }
+
+  /* Journal tables: 1.5px top and bottom rule, 1px rule under the header. */
+  .journal-table {
+    width: 100%;
+    border-collapse: collapse;
+    border-top: 1.5px solid var(--az-rule);
+    border-bottom: 1.5px solid var(--az-rule);
+    font-family: var(--az-font-sans);
+    font-size: 0.8125rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .journal-table thead th {
+    border-bottom: 1px solid var(--az-rule);
+    font-weight: 600;
+    text-align: left;
+  }
+  .journal-table th,
+  .journal-table td {
+    padding: 0.35rem 0.75rem 0.35rem 0;
+    vertical-align: top;
+  }
+  .journal-table td.num,
+  .journal-table th.num {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  /* "Table N." / "Figure N." captions. */
+  .caption {
+    font-family: var(--az-font-sans);
+    font-size: 0.75rem;
+    line-height: 1.5;
+    color: var(--az-muted);
+    margin-top: 0.4rem;
+  }
+  .caption b,
+  .caption strong {
+    color: var(--az-text);
+    font-weight: 600;
+  }
+}

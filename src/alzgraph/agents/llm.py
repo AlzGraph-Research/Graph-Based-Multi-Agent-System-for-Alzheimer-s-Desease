@@ -1,5 +1,6 @@
 """LLM client (OpenAI structured outputs), per-question budget, and the LLM protocol."""
 import os
+import re
 from dataclasses import dataclass
 from typing import Literal, Protocol, TypeVar
 
@@ -80,3 +81,25 @@ class OpenAILLM:
         if message.parsed is None:
             raise LLMError(f"model refused: {message.refusal}")
         return message.parsed
+
+
+_SECRET = re.compile(
+    r"\b(?:sk|pk|rk|hf|gsk|xai|ghp|gho|ghs|github_pat|key|token)[-_][A-Za-z0-9_\-]{6,}"
+    r"|\bAKIA[0-9A-Z]{16}\b|\bBearer\s+[A-Za-z0-9._~+/\-]+=*", re.IGNORECASE)
+
+
+def redact_secrets(text: str) -> str:
+    """`text` with the configured LLM_API_KEY and anything shaped like a key or bearer
+    token replaced by "***" (for error text that goes to logs and traces)."""
+    key = os.environ.get("LLM_API_KEY")
+    if key and len(key) >= 4:
+        text = text.replace(key, "***")
+    return _SECRET.sub("***", text)
+
+
+def llm_from_env() -> OpenAILLM | None:
+    """The configured LLM (LLM_API_KEY, LLM_MODEL, ...), or None when no key is set. The API
+    and the collection worker process both build theirs with this."""
+    if not os.environ.get("LLM_API_KEY"):
+        return None
+    return OpenAILLM()

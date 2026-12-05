@@ -51,7 +51,8 @@ def test_check_citations_other_cases(packet):
 def test_critique_short_circuits_without_llm(packet):
     fake = FakeLLM({})
     budget = Budget()
-    v = critique(fake, budget, _card([Claim(text="a", citations=["0"])]), packet)
+    v = critique(fake, budget, _card([Claim(text="a", citations=["0"])]), packet,
+                 "Test disease")
     assert v.verdict == "revise" and v.problems
     assert fake.calls == [] and budget.llm_calls == 0
 
@@ -60,7 +61,8 @@ def test_critique_calls_llm_when_clean(packet):
     fake = FakeLLM({"critic": [CriticVerdict(gene="OTHER", verdict="accept", problems=[],
                                              literature_query=None)]})
     budget = Budget()
-    v = critique(fake, budget, _card([Claim(text="a", citations=["2"])]), packet)
+    v = critique(fake, budget, _card([Claim(text="a", citations=["2"])]), packet,
+                 "Test disease")
     assert v.verdict == "accept" and budget.llm_calls == 1 and v.gene == "P0"
     assert "abs2" in fake.calls[0][1]
 
@@ -100,6 +102,18 @@ def test_search_literature_sanitises_query(monkeypatch):
     t = terms[0]
     assert t.count("(") == t.count(")") and t.count('"') == 4
     assert search_literature('"()"', None, "x") == [] and len(terms) == 1
+
+
+def test_search_literature_strict_raises_network_errors(monkeypatch):
+    from alzgraph.agents import evidence
+
+    def down(term, retmax=0, sort=None):
+        raise ConnectionError("no route")
+
+    monkeypatch.setattr(evidence, "esearch", down)
+    assert search_literature("SRC", None, "Alzheimer disease") == []
+    with pytest.raises(ConnectionError):
+        search_literature("SRC", None, "Alzheimer disease", strict=True)
 
 
 def test_packet_for_gene_outside_ppi(tiny_kb):

@@ -2,7 +2,7 @@
 import json
 import re
 
-from alzgraph.agents.prompts import CRITIC, HYPOTHESIS
+from alzgraph.agents.prompts import for_disease
 from alzgraph.agents.schemas import CriticVerdict, HypothesisCard
 
 _BRACKET = re.compile(r"\[(?!PMID:\d+\])[^\]]*\]")
@@ -107,13 +107,13 @@ def write_card(llm, budget, kb, gene, packet, language, feedback=()) -> Hypothes
     if feedback:
         user += "\n\nFix these problems from review:\n" + "\n".join(f"- {f}" for f in feedback)
     budget.charge_llm()
-    card = llm.structured("hypothesis", HYPOTHESIS, user, HypothesisCard)
+    card = llm.structured("hypothesis", for_disease(kb.disease_name).hypothesis, user, HypothesisCard)
     if card.gene != gene:
         card = card.model_copy(update={"gene": gene})
     return card
 
 
-def critique(llm, budget, card, packet) -> CriticVerdict:
+def critique(llm, budget, card, packet, disease: str) -> CriticVerdict:
     problems = check_citations(card, packet)
     if problems:
         return CriticVerdict(gene=card.gene, verdict="revise", problems=problems,
@@ -124,7 +124,7 @@ def critique(llm, budget, card, packet) -> CriticVerdict:
                           for c in cited if c in by_pmid)
     user = (f"Card:\n{card.model_dump_json(indent=1)}\n\nCited abstracts:\n{sources}")
     budget.charge_llm()
-    verdict = llm.structured("critic", CRITIC, user, CriticVerdict)
+    verdict = llm.structured("critic", for_disease(disease).critic, user, CriticVerdict)
     if verdict.gene != card.gene:
         verdict = verdict.model_copy(update={"gene": card.gene})
     return verdict

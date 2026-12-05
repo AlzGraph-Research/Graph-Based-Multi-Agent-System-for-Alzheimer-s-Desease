@@ -4,7 +4,7 @@ import hashlib
 import json
 import zipfile
 import zlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import networkx as nx
@@ -14,10 +14,11 @@ from alzgraph.graph.build import build_graph
 from alzgraph.io import now_utc
 from alzgraph.ranking.analyze import analyze
 
-FORMAT = 1
+FORMAT = 2               # 2 adds the optional kegg.json; format 1 snapshots still load
+READABLE_FORMATS = (1, 2)
 MAX_ENTRY_BYTES = 64 * 1024 * 1024
 SOURCES = ["opentargets", "string", "reactome", "pubmed_counts"]
-OPTIONAL = ["pubmed_evidence", "hypotheses"]
+OPTIONAL = ["pubmed_evidence", "hypotheses", "kegg"]
 
 
 class SnapshotError(Exception):
@@ -31,6 +32,7 @@ class Snapshot:
     analysis: dict
     evidence: dict
     hypotheses: dict
+    sources: dict = field(default_factory=dict)
 
 
 def _jsonable(x):
@@ -47,20 +49,27 @@ def _dumps(obj):
     return json.dumps(obj, ensure_ascii=False, indent=2).encode("utf-8")
 
 
-def export_snapshot(work, out_dir):
+def export_snapshot(work, out_dir, G=None, A=None, with_kegg=False):
+    """Write a snapshot zip of `work`. G and A may be passed when the caller already built
+    the graph and ran the analysis from the same source files (saves a second analysis).
+    A kegg.json in `work` is left out unless `with_kegg=True` (only the web platform's
+    private store may hold KEGG data; a public release never does)."""
     work, out_dir = Path(work), Path(out_dir)
     for name in SOURCES:
         if not (work / f"{name}.json").exists():
             raise SnapshotError(f"missing source file: {name}.json in {work}")
     raw = {n: (work / f"{n}.json").read_bytes() for n in SOURCES}
     for n in OPTIONAL:
-        if (work / f"{n}.json").exists():
+        if (work / f"{n}.json").exists() and (with_kegg or n != "kegg"):
             raw[n] = (work / f"{n}.json").read_bytes()
-    src = {n: json.loads(raw[n].decode("utf-8")) for n in SOURCES}
+    src = {n: json.loads(raw[n].decode("utf-8")) for n in raw if n in (*SOURCES, "kegg")}
     ot = src["opentargets"]
 
-    G = build_graph(src["opentargets"], src["string"], src["reactome"], src["pubmed_counts"])
-    A = analyze(G)
+    if G is None:
+        G = build_graph(src["opentargets"], src["string"], src["reactome"], src["pubmed_counts"],
+                        kegg=src.get("kegg"))
+    if A is None:
+        A = analyze(G)
     analysis = _jsonable({
         "summary": A.summary, "best_gene": A.best_gene, "best_pw": A.best_pw,
         "top_genes": A.top_genes, "top_pw": A.top_pw, "rank_dn": A.rank_dn,
@@ -118,9 +127,10 @@ def load_snapshot(path):
                 raise SnapshotError(f"manifest.json is not valid JSON: {e}") from None
             if not isinstance(manifest, dict):
                 raise SnapshotError("manifest.json must be a JSON object")
-            if manifest.get("format") != FORMAT:
+            if manifest.get("format") not in READABLE_FORMATS:
                 raise SnapshotError(f"manifest.json: unsupported snapshot format "
-                                    f"{manifest.get('format')!r} (expected {FORMAT})")
+                                    f"{manifest.get('format')!r} (expected one of "
+                                    f"{', '.join(map(str, READABLE_FORMATS))})")
             files = manifest.get("files")
             if not isinstance(files, dict):
                 raise SnapshotError("manifest.json has no 'files' table")
@@ -148,13 +158,16 @@ def load_snapshot(path):
                     graph=graph,
                     analysis=data["analysis.json"],
                     evidence=data.get("pubmed_evidence.json", {}),
-                    hypotheses=data.get("hypotheses.json", {}))
+                    hypotheses=data.get("hypotheses.json", {}),
+                    sources={n: data[f"{n}.json"] for n in [*SOURCES, "kegg"]
+                             if f"{n}.json" in data})
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="alzgraph.snapshot")
     sub = ap.add_subparsers(dest="cmd", required=True)
-    ex = sub.add_parser("export", help="write a snapshot zip from the local cache")
+    ex = sub.add_parser("export", help="write a snapshot zip from the local cache "
+                                       "(the public release: never with KEGG data)")
     ex.add_argument("--disease-id", required=True)
     ex.add_argument("--out", default="dist")
     args = ap.parse_args(argv)

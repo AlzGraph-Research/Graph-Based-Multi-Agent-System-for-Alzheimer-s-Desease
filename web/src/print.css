@@ -1,0 +1,80 @@
+/* The report as a printed journal article (the "Download PDF" button and Ctrl+P). */
+@page {
+  size: A4;
+  margin: 20mm;
+  @bottom-center {
+    content: 'These are in-silico hypotheses from a knowledge graph, not clinical findings.';
+    font: italic 8pt Georgia, 'Times New Roman', serif;
+    color: #444;
+  }
+}
+
+@media print {
+  html,
+  body {
+    background: #fff !important;
+  }
+  .app-sidebar,
+  .report-toc,
+  .report-actions {
+    display: none !important;
+  }
+  main > div {
+    max-width: none !important;
+    padding: 0 !important;
+  }
+  .report {
+    display: block !important;
+    font-family: var(--font-serif), Georgia, 'Times New Roman', serif;
+    font-size: 10.5pt;
+    line-height: 1.45;
+    color: #000;
+  }
+  .report h1,
+  .report h2,
+  .report h3 {
+    break-after: avoid;
+  }
+  .report section {
+    margin-bottom: 1.2rem !important;
+  }
+  .report h1 {
+    font-size: 22pt !important;
+  }
+  .report h2 {
+    font-size: 15pt !important;
+  }
+  .report .overflow-x-auto {
+    overflow: visible !important;
+  }
+  .hypothesis-card,
+  .journal-table,
+  figure,
+  .journal-table tr {
+    break-inside: avoid;
+  }
+  figure img.print-graph {
+    display: block;
+    max-width: 100%;
+    max-height: 150mm;
+    margin: 0 auto;
+    object-fit: contain;
+  }
+  .references li {
+    break-inside: avoid;
+    overflow-wrap: anywhere;
+  }
+  .report a,
+  .references span {
+    color: #000 !important;
+    text-decoration: none !important;
+  }
+  /* A printed reference carries its address, since a link cannot be clicked. */
+  .references a[href^='http']::after {
+    content: ' (' attr(href) ')';
+    font-size: 8pt;
+    color: #333 !important;
+    word-break: break-all;
+    white-space: normal;
+  }
+}

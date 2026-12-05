@@ -2,7 +2,6 @@
 .env
 .env.*
 !.env.example
-.streamlit/secrets.toml
 
 # Python
 __pycache__/
@@ -42,3 +41,10 @@ Thumbs.db
 # Claude Code
 CLAUDE.md
 .claude/
+
+# brainstorming mockups
+.superpowers/
+
+# Web frontend
+web/node_modules/
+web/dist/

@@ -7,16 +7,18 @@ from alzgraph.config import MAX_GENES, OT_URL
 from alzgraph.io import log, now_utc, read_json, write_json
 
 
+SEARCH_TIMEOUT_S = 10  # the web typeahead waits on this query
+
 SEARCH_Q = """
-query search($q: String!) {
-  search(queryString: $q, entityNames: ["disease"], page: {index: 0, size: 5}) {
+query search($q: String!, $size: Int!) {
+  search(queryString: $q, entityNames: ["disease"], page: {index: 0, size: $size}) {
     hits { id name description }
   }
 }"""
 
 
-def ot_gql(query, variables):
-    r = requests.post(OT_URL, json={"query": query, "variables": variables}, timeout=60)
+def ot_gql(query, variables, timeout=60):
+    r = requests.post(OT_URL, json={"query": query, "variables": variables}, timeout=timeout)
     r.raise_for_status()
     body = r.json()
     if body.get("errors") and not body.get("data"):
@@ -24,8 +26,15 @@ def ot_gql(query, variables):
     return body["data"]
 
 
+def search_diseases(q: str, size: int = 8) -> list[dict]:
+    """Diseases in Open Targets matching `q`, best first: `{id, name, description}`."""
+    hits = ot_gql(SEARCH_Q, {"q": q, "size": size}, timeout=SEARCH_TIMEOUT_S)["search"]["hits"]
+    return [{"id": h["id"], "name": h["name"], "description": h.get("description") or ""}
+            for h in hits]
+
+
 def choose_disease(name, auto):
-    hits = ot_gql(SEARCH_Q, {"q": name})["search"]["hits"]
+    hits = search_diseases(name, size=5)
     if not hits:
         sys.exit(f"No disease found in Open Targets for '{name}'.")
     log("\nMatching diseases in Open Targets:")

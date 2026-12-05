@@ -126,7 +126,7 @@ def test_fake_llm_scripted():
     assert fake.structured("orchestrator", "s", "u1", Plan) is PLAN
     with pytest.raises(RuntimeError, match="boom"):
         fake.structured("orchestrator", "s", "u2", Plan)
-    assert fake.calls == [("orchestrator", "u1"), ("orchestrator", "u2")]
+    assert fake.calls == [("orchestrator", "u1", "s"), ("orchestrator", "u2", "s")]
     with pytest.raises(AssertionError, match="no response left for orchestrator"):
         fake.structured("orchestrator", "s", "u3", Plan)
     with pytest.raises(AssertionError, match="critic"):

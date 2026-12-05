@@ -35,8 +35,10 @@ def _clean(text) -> str:
     return " ".join(re.sub(r'["()\[\]]', " ", text or "").split())
 
 
-def search_literature(gene: str, topic: str | None, disease_name: str, k: int = 5) -> list[dict]:
-    """Live PubMed search; returns [] (and logs) on any failure."""
+def search_literature(gene: str, topic: str | None, disease_name: str, k: int = 5,
+                      strict: bool = False) -> list[dict]:
+    """Live PubMed search; returns [] (and logs) on any failure, or with `strict` raises it
+    (a user-requested search reports an outage instead of finding nothing)."""
     gene, topic = _clean(gene), _clean(topic)
     if not gene:
         return []
@@ -52,4 +54,6 @@ def search_literature(gene: str, topic: str | None, disease_name: str, k: int = 
         return [{**p, "pmid": str(p["pmid"])} for p in parse_articles(xml) if p.get("pmid")][:k]
     except Exception as e:
         log.warning("literature search failed for %s: %s", gene, str(e)[:120])
+        if strict:
+            raise
         return []

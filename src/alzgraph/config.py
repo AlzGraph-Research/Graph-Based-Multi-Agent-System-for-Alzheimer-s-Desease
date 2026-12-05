@@ -19,6 +19,7 @@ def report_dir() -> Path:
 OT_URL = "https://api.platform.opentargets.org/api/v4/graphql"
 STRING_API = "https://string-db.org/api/json"
 REACTOME_API = "https://reactome.org/ContentService"
+KEGG_API = "https://rest.kegg.jp"
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
 SPECIES = 9606                                  # Homo sapiens (NCBI taxon ID)
 CALLER = "pathway_discovery_course_project"

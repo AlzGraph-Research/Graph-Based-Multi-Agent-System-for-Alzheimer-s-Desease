@@ -4,10 +4,11 @@ import zipfile
 import pytest
 
 from alzgraph.graph.build import build_graph
+from alzgraph.io import write_json
 from alzgraph.ranking.analyze import analyze
 from alzgraph.snapshot import SnapshotError, export_snapshot, load_snapshot
 
-from tests.conftest import ABSTRACT, DID
+from tests.conftest import ABSTRACT, DID, tiny_kegg
 
 
 def _rebuild(zpath, replace):
@@ -32,7 +33,7 @@ def test_snapshot_roundtrip(tiny_work, tmp_path):
     assert snap.graph.edges[u, v]["channel_scores"] == G.edges[u, v]["channel_scores"]
     assert snap.graph.graph["disease_id"] == DID
     assert snap.analysis["top_genes"] == analyze(G).top_genes
-    assert snap.manifest["format"] == 1
+    assert snap.manifest["format"] == 2
     assert snap.manifest["counts"]["seeds"] == 12
     assert snap.manifest["counts"]["pathways"] == 2
     assert "manifest.json" not in snap.manifest["files"]
@@ -56,7 +57,7 @@ def test_load_rejects_unknown_format(tiny_work, tmp_path):
     z = export_snapshot(tiny_work, tmp_path / "out")
     with zipfile.ZipFile(z) as zf:
         m = json.loads(zf.read("manifest.json"))
-    m["format"] = 2
+    m["format"] = 99
     _rebuild(z, {"manifest.json": json.dumps(m).encode("utf-8")})
     with pytest.raises(SnapshotError):
         load_snapshot(z)
@@ -125,3 +126,42 @@ def test_load_snapshot_corrupt_deflate_body(tiny_work, tmp_path):
     z.write_bytes(bytes(raw))
     with pytest.raises(SnapshotError):
         load_snapshot(z)
+
+
+def test_snapshot_format1_still_loads(tiny_work, tmp_path, monkeypatch):
+    from alzgraph import snapshot
+    monkeypatch.setattr(snapshot, "FORMAT", 1)
+    z = export_snapshot(tiny_work, tmp_path / "out")
+    monkeypatch.undo()
+    assert snapshot.FORMAT == 2
+    snap = load_snapshot(z)
+    assert snap.manifest["format"] == 1
+    assert snap.manifest["counts"]["pathways"] == 2
+    assert "kegg" not in snap.sources
+
+
+def test_snapshot_roundtrip_with_kegg(tiny_work, tmp_path):
+    write_json(tiny_work / "kegg.json", tiny_kegg())
+    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out", with_kegg=True))
+    assert snap.sources["kegg"] == tiny_kegg()
+    assert "kegg.json" in snap.manifest["files"]
+    assert snap.graph.nodes["hsa04010"]["source"] == "kegg"
+    assert snap.graph.nodes["R-HSA-1"]["source"] == "reactome"
+    assert snap.manifest["counts"]["pathways"] == 4
+    assert "hsa04010" in snap.analysis["enrichment"]
+
+
+def test_release_export_leaves_kegg_out(tiny_work, tmp_path, monkeypatch):
+    from alzgraph import snapshot
+    write_json(tiny_work / "kegg.json", tiny_kegg())
+    monkeypatch.setenv("ALZGRAPH_DATA_DIR", str(tiny_work.parent))
+    snapshot.main(["export", "--disease-id", DID, "--out", str(tmp_path / "out")])
+    snap = load_snapshot(next((tmp_path / "out").glob("*.zip")))
+    assert "kegg" not in snap.sources and "kegg.json" not in snap.manifest["files"]
+    assert not any(d.get("source") == "kegg" for _, d in snap.graph.nodes(data=True))
+
+
+def test_export_leaves_kegg_out_by_default(tiny_work, tmp_path):
+    write_json(tiny_work / "kegg.json", tiny_kegg())
+    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "out"))
+    assert "kegg" not in snap.sources and "hsa04010" not in snap.graph

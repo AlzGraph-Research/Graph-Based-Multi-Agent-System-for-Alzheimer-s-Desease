@@ -18,7 +18,7 @@ SAMPLE_QUESTIONS = (
     "Which novel candidates are involved in amyloid or tau processing?",
     "Which candidate genes relate to lipid metabolism or cholesterol transport?",
 )
-CANDIDATE_TEMPLATE = ("Why is {gene} a candidate gene for Alzheimer disease? "
+CANDIDATE_TEMPLATE = ("Why is {gene} a candidate gene for {disease}? "
                       "Show the graph path and the evidence.")
 
 
@@ -72,7 +72,8 @@ def default_questions(kb, top_n: int = 10) -> list[dict]:
              for i, q in enumerate(SAMPLE_QUESTIONS, 1)]
     for i, gene in enumerate(list(kb.A.top_genes)[:top_n], 1):
         items.append({"id": f"c{i:02d}", "kind": "candidate", "gene": gene,
-                      "question": CANDIDATE_TEMPLATE.format(gene=gene)})
+                      "question": CANDIDATE_TEMPLATE.format(gene=gene,
+                                                                  disease=kb.disease_name)})
     return items
 
 
