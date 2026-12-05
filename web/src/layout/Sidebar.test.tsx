@@ -49,6 +49,12 @@ function renderSidebar(value: RunState = state) {
 describe('Sidebar', () => {
   afterEach(cleanup)
 
+  it('links to the user guide above the disease selector', () => {
+    renderSidebar()
+    const link = screen.getByRole('link', { name: /How to use/ })
+    expect(link.getAttribute('href')).toBe('/guide')
+  })
+
   it('renders the four workflow groups and the pathways label', () => {
     renderSidebar()
     for (const g of ['1 · COLLECT', '2 · GRAPH', '3 · DISCOVER', '4 · RESULTS']) {

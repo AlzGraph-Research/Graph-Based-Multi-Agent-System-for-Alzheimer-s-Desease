@@ -121,6 +121,11 @@ export function Home() {
           The sidebar follows the same four steps from top to bottom. Table 1 shows how each step
           answers a requirement of Project 3.
         </p>
+        <p>
+          New here? <Link to={{ pathname: '/guide', search }} className="text-primary underline-offset-2 hover:underline">How to use AlzGraph</Link>{' '}
+          explains how to study a new disease, explore a collected one, fetch more data and read
+          the results.
+        </p>
       </div>
 
       <div className="mt-6">
