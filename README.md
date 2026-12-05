@@ -11,7 +11,7 @@ disease is preloaded. Any other disease that Open Targets knows can be collected
 > Group project for the **Graph Mining** course, M2 SIA, Université de Bourgogne.
 > Project 3: *Agentic system that discovers new pathways for a disease*.
 
-**Live demo: <Hugging Face Space URL — added after deployment>**
+**Live demo: https://daffakautsar-alzgraph.hf.space** (Space page: https://huggingface.co/spaces/daffakautsar/alzgraph). The Space sleeps after an hour without visitors; the first visit then takes 1–3 minutes to wake it.
 
 ---
 
@@ -207,7 +207,7 @@ explicit `-m` replaces the default filter, so add `and not llm` unless you mean 
 | Explained report citing the evidence for each hypothesis | 4 · RESULTS → Reports & evaluation; Markdown and PDF export; `src/alzgraph/discovery/report.py` |
 | Hide known links and check they are found again | Evaluation section of every report; `src/alzgraph/ranking/evaluate.py` |
 | Datasets: Open Targets, Reactome, KEGG, STRING, PubMed | All five, see [Data sources](#data-sources) |
-| Online platform reachable from a public URL | Hugging Face Space (URL above, added after deployment) |
+| Online platform reachable from a public URL | Hugging Face Space: https://daffakautsar-alzgraph.hf.space |
 | Demo video: data → graph → analysis → results | To do; it follows the sidebar from top to bottom |
 | Submission PDF (names, project, platform link, video link) | To do |
 
