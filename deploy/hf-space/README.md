@@ -41,7 +41,7 @@ Add these under the Space's **Settings → Variables and secrets** (as secrets):
 | `ALZGRAPH_HF_DATASET` | Dataset repo id that stores runs, e.g. `<org>/alzgraph-data` (private). |
 | `NCBI_API_KEY` | NCBI E-utilities key for PubMed collection. |
 | `NCBI_EMAIL` | Contact e-mail NCBI asks for. |
-| `APP_SESSION_LIMIT` | Optional. Questions per browser session (default 5). |
+| `APP_SESSION_LIMIT` | Optional. Questions, discoveries and targeted PubMed searches per browser session (default 5). |
 | `APP_DAILY_LIMIT` | Optional. Questions, discoveries and targeted PubMed searches per UTC day, shared (default 20). |
 | `APP_DAILY_RUNS` | Optional. Collection runs per UTC day (default 3). |
 
