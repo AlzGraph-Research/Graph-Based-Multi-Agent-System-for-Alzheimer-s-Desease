@@ -128,11 +128,11 @@ def _data_section(kb, version, versions, sources, counter) -> Section:
     st_txt = (f"STRING: {c['genes']} genes with {c['ppi_edges']} interactions after filtering"
               + (f" ({len(st['nodes'])} nodes and {len(st['records'])} records retrieved)."
                  if st.get("nodes") is not None else "."))
+    # split the ranked pathways (c["pathways"]) by source, so the parts add up to that count
     by_source: dict[str, int] = {}
-    for _, d in kb.G.nodes(data=True):
-        if d.get("node_type") == "pathway":
-            s = d.get("source", "reactome")
-            by_source[s] = by_source.get(s, 0) + 1
+    for pid in kb.A.members:
+        s = kb.G.nodes[pid].get("source", "reactome") if pid in kb.G else "reactome"
+        by_source[s] = by_source.get(s, 0) + 1
     pw_txt = f"Pathways: {c['pathways']} pathways with member genes in the network" + (
         " (" + ", ".join(f"{n} {s}" for s, n in sorted(by_source.items())) + ")."
         if by_source else ".")
