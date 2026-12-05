@@ -30,6 +30,9 @@
     font-size: 1.0625rem;
     line-height: 1.65;
     color: var(--az-text);
+    /* Justified like a journal page; hyphenation (lang="en") keeps the word gaps even. */
+    text-align: justify;
+    hyphens: auto;
   }
   .prose-serif p {
     margin: 0 0 0.9em;
@@ -41,6 +44,8 @@
     font-weight: 600;
     line-height: 1.25;
     margin: 1.4em 0 0.5em;
+    text-align: left;
+    hyphens: manual;
   }
   .prose-serif sup,
   sup.cite {
@@ -70,6 +75,8 @@
   .journal-table td {
     padding: 0.35rem 0.75rem 0.35rem 0;
     vertical-align: top;
+    text-align: left;
+    hyphens: manual;
   }
   .journal-table td.num,
   .journal-table th.num {
