@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Link, useLocation, useParams } from 'react-router'
 import { apiUrl } from '@/api/client'
 import type { DiscoveryDoc, DiscoveryEvent, ReportDoc } from '@/api/types'
@@ -11,6 +11,7 @@ import { Blocks } from '@/components/report/Blocks'
 import { sectionAnchor } from '@/components/report/anchors'
 import { Toc } from '@/components/report/Toc'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
+import { RunContext } from '@/state/run'
 
 /** One explained report of a discovery, in the journal style with a sticky contents column. */
 export function Report() {
@@ -19,12 +20,28 @@ export function Report() {
   return <ReportFor key={discoveryId} discoveryId={discoveryId} />
 }
 
+/** A report opened by URL shows its own disease and version in the sidebar. Replaces the
+ *  history entry, so Back still leaves the report. Runs once per report, not on every
+ *  sidebar change made while reading it. */
+function useSelectReportRun(diseaseId: string | undefined, version: number | undefined) {
+  const run = useContext(RunContext)
+  const setRun = run?.setRun
+  const selected = run ? `${run.diseaseId}:${run.version}` : null
+  const done = useRef(false)
+  useEffect(() => {
+    if (done.current || !setRun || !diseaseId || version === undefined) return
+    done.current = true
+    if (selected !== `${diseaseId}:${version}`) setRun(diseaseId, version, { replace: true })
+  }, [setRun, selected, diseaseId, version])
+}
+
 function ReportFor({ discoveryId }: { discoveryId: string }) {
   const { search } = useLocation()
   const [reload, setReload] = useState(0)
   const path = `/discoveries/${encodeURIComponent(discoveryId)}${reload ? `?r=${reload}` : ''}`
   const { data, error, loading } = useApi<DiscoveryDoc>(path, { keep: true })
   const refresh = useCallback(() => setReload((n) => n + 1), [])
+  useSelectReportRun(data?.disease_id, data?.version)
 
   const back = (
     <Link to={{ pathname: '/reports', search }} className="text-[0.8rem] text-primary underline-offset-2 hover:underline">

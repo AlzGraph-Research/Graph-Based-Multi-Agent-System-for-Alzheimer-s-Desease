@@ -199,3 +199,16 @@ def test_markdown_never_shows_a_numbered_pmid_twice(tiny_kb):
     assert "(PMID: 2)" not in abstract and "Finding<sup>[1](#ref-1)</sup> and" in abstract
     assert "(PMID: 77777777)" in abstract
     assert "claim 1<sup>" in md and "claim 1 (PMID" not in md
+
+
+def test_data_section_pathway_sources_add_up_to_the_ranked_count(tiny_kb):
+    import re
+    # a retrieved pathway the ranking dropped (no member gene in the network) must not be counted
+    tiny_kb.G.add_node("hsa99999", node_type="pathway", source="kegg", name="Dropped")
+    doc = _build(tiny_kb)
+    text = " ".join(b.get("text", "") for b in _sec(doc, "data").blocks
+                    if isinstance(b.get("text"), str))
+    m = re.search(r"Pathways: (\d+) pathways with member genes in the network \(([^)]*)\)", text)
+    assert m, text
+    parts = [int(n) for n in re.findall(r"(\d+) (?:kegg|reactome)", m.group(2))]
+    assert sum(parts) == int(m.group(1)) == len(tiny_kb.A.members)

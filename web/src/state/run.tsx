@@ -25,7 +25,8 @@ export interface RunState {
   meta: VersionMeta | null
   loading: boolean
   error: string | null
-  setRun: (diseaseId: string, version: number) => void
+  /** Select a disease/version; `replace` swaps the history entry instead of adding one. */
+  setRun: (diseaseId: string, version: number, opts?: { replace?: boolean }) => void
   /** Reload GET /api/runs, e.g. after a new collection was started. */
   refresh: () => Promise<void>
   live: LiveRun | null
@@ -121,13 +122,13 @@ export function RunProvider({ children }: { children: ReactNode }) {
     return () => clearInterval(t)
   }, [otherLive, load])
 
-  const setRun = useCallback((d: string, v: number) => {
+  const setRun = useCallback((d: string, v: number, opts?: { replace?: boolean }) => {
     setParams((p) => {
       const next = new URLSearchParams(p)
       next.set('d', d)
       next.set('v', String(v))
       return next
-    })
+    }, { replace: opts?.replace })
   }, [setParams])
 
   return (
