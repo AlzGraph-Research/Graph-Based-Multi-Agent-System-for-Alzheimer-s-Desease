@@ -143,6 +143,7 @@ describe('Discover', () => {
     await toFocusStep()
     fireEvent.click(screen.getByRole('button', { name: /Run agents/ }))
     expect(await screen.findByText(/STEP 3 OF 3/)).toBeTruthy()
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     const es = FakeEventSource.instances[0]
     expect(es.url).toBe('/api/discoveries/abc/events')
     act(() => {
@@ -230,7 +231,8 @@ describe('Discover step 1: any disease', () => {
     expect(posted).toEqual({ disease_id: 'MONDO_0004979', disease_name: 'asthma' })
     expect(screen.getByTestId('where').textContent).toBe('/discover?d=MONDO_0004979&v=1')
     expect(screen.getByText(/Usually 5–25 minutes/)).toBeTruthy()
-    expect(FakeEventSource.instances).toHaveLength(1)
+    // the stream opens once the refreshed run list names the new version: wait for it
+    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     const es = FakeEventSource.instances[0]
     expect(es.url).toBe('/api/runs/MONDO_0004979/v/1/events')
     act(() => {
