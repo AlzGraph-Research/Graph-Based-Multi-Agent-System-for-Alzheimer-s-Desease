@@ -1,21 +1,49 @@
-# Graph-Based Multi-Agent System for Alzheimer's Disease
+# AlzGraph: Graph-Based Multi-Agent System for Disease Pathway Discovery
 
-A multi-agent AI system that **discovers candidate biological pathways for a disease**.
-You give it a disease name. Four collector agents gather disease–gene associations (Open
-Targets), protein interactions (STRING), known pathways (Reactome + KEGG) and literature
-(PubMed). The results are merged into one knowledge graph, and graph algorithms rank candidate
-genes and pathways that are not yet linked to the disease. Hypothesis and Critic agents then
-write an explained report, and every citation in it was checked by the Critic. Alzheimer's
-disease is preloaded. Any other disease that Open Targets knows can be collected live.
+AlzGraph is a web platform in which AI agents look for **new biological pathways for a
+disease**. You give it a disease name. Four agents collect what public databases know about
+it, an Orchestrator agent checks whether that data is good enough, and everything is merged
+into one knowledge graph. Graph algorithms then rank genes and pathways that sit close to the
+known disease genes but are not yet linked to the disease. Finally, a Hypothesis agent and a
+Critic agent turn the strongest candidates into a report with citations. Alzheimer's disease
+is preloaded, and any other disease known to Open Targets can be collected live.
 
 > Group project for the **Graph Mining** course, M2 SIA, Université de Bourgogne.
 > Project 3: *Agentic system that discovers new pathways for a disease*.
 
-**Live demo: https://daffakautsar-alzgraph.hf.space** (Space page: https://huggingface.co/spaces/daffakautsar/alzgraph). The Space sleeps after an hour without visitors; the first visit then takes 1–3 minutes to wake it.
+**Live demo: https://daffakautsar-alzgraph.hf.space** (Space page:
+https://huggingface.co/spaces/daffakautsar/alzgraph). The Space sleeps after an hour without
+visitors, so the first visit after that takes 1–3 minutes.
+
+![Home page of AlzGraph](docs/images/home.png)
 
 ---
 
-## How it works
+## Contents
+
+1. [What we want to build](#1-what-we-want-to-build)
+2. [Where the data comes from](#2-where-the-data-comes-from)
+3. [How the agents collect the data](#3-how-the-agents-collect-the-data)
+4. [The Orchestrator: is the data good enough?](#4-the-orchestrator-is-the-data-good-enough)
+5. [One knowledge graph](#5-one-knowledge-graph)
+6. [Discovering new pathways](#6-discovering-new-pathways)
+7. [Does it work? Evaluation](#7-does-it-work-evaluation)
+8. [The report and the chat](#8-the-report-and-the-chat)
+9. [The web app at a glance](#9-the-web-app-at-a-glance)
+10. [Deliverables checklist](#10-deliverables-checklist-project-3)
+11. [Run it yourself](#11-run-it-yourself)
+12. [Tech stack, team and disclaimer](#12-tech-stack)
+
+---
+
+## 1. What we want to build
+
+For many diseases the well-known genes are only part of the story. Our question is:
+**which genes and pathways are close to the known disease genes in the network of biology,
+but have not yet been linked to the disease?** Those are candidates for new disease
+mechanisms that are worth testing.
+
+To answer it, the system has to do five things, and each one is a step in the app:
 
 ```
                          disease name
@@ -25,46 +53,216 @@ disease is preloaded. Any other disease that Open Targets knows can be collected
                     └─────────┬──────────┘    (one automatic fetch-more round)
       ┌──────────────┬────────┴─────┬──────────────────┐
       ▼              ▼              ▼                  ▼
- Open Targets      STRING        Pathways            PubMed
+ Open Targets      STRING        Pathways            PubMed            1 · COLLECT
  disease–gene    protein–protein (Reactome + KEGG)  literature
       └──────────────┴────────┬─────┴──────────────────┘
                               ▼
-            Merged knowledge graph (NetworkX)
-       ranking · hide-and-recover evaluation · snapshot
+            Merged knowledge graph (NetworkX)                          2 · GRAPH
                               ▼
-   DISCOVER  candidate ranking (random walk with restart,
-             shortest paths, Adamic-Adar) → quality gates
-             → Orchestrator decision → Hypothesis ⇄ Critic
+   candidate ranking (random walk with restart, shortest paths,       3 · DISCOVER
+   Adamic-Adar) → quality gates → Orchestrator decision
+   → Hypothesis ⇄ Critic
                               ▼
-   REPORT    cited only from Critic-accepted hypothesis cards
+   cited report · hide-and-recover evaluation · Ask the agents        4 · RESULTS
 ```
 
-1. **Collect.** Each collector agent has its own tool and data source: Open Targets
-   (disease–gene associations), STRING (protein interactions), Pathways (Reactome and KEGG) and
-   PubMed (literature). Every run is saved as a numbered version.
-2. **Check the data.** After collection, the Orchestrator runs four data-sufficiency gates:
-   enough seed genes, interaction density, pathway coverage and literature coverage. If a gate
-   fails, it can ask the matching agent for more data once per run (one automatic fetch-more
-   round, which creates a new version). Users can also ask any agent for more data from its page.
-3. **Build and rank.** The results are merged into one graph (disease, gene and pathway nodes;
-   disease–gene, protein–protein and gene–pathway edges). Genes are scored with random walk
-   with restart (plain and degree-normalised), shortest paths and Adamic-Adar link prediction;
-   pathways are scored from those gene scores. KEGG "Human Diseases" maps (`hsa05xxx`) are
-   excluded from ranking and evaluation.
-4. **Discover.** The user picks a focus: mechanism keywords, ranking method, exclude hubs,
-   number of candidates. Two quality gates check the candidate list (ranking sanity, evidence
-   coverage). If one fails, the Orchestrator picks an action: accept, re-rank degree-normalised,
-   exclude hubs, fetch more literature, or answer with a caveat. The Hypothesis agent writes a
-   card for each candidate (at most 5); the Critic accepts it, asks for a revision or more
-   evidence (up to 2 revisions), or drops it.
-5. **Report.** An academic report: data, knowledge graph, evaluation, candidate genes,
-   candidate pathways, hypotheses, limitations and references. Superscript citations and the
-   References list come only from Critic-accepted cards. Other papers are labelled "retrieved
-   literature (not reviewed by the Critic)". The report downloads as Markdown or prints to PDF.
+The results are **in-silico hypotheses**: ideas for researchers to test, not medical findings.
 
-## The web app
+## 2. Where the data comes from
 
-The left sidebar follows the research workflow, top to bottom, under a disease and version
+All data comes from five public biomedical databases, each queried through its own API.
+
+| Source | What we use it for | Access | Licence |
+|---|---|---|---|
+| [Open Targets Platform](https://platform.opentargets.org) | Disease–gene associations (the known disease genes) | GraphQL API | CC0 |
+| [STRING](https://string-db.org) | Protein–protein interactions | REST API | CC BY 4.0 |
+| [Reactome](https://reactome.org) | Curated biological pathways | REST API | CC0 / CC BY 4.0 |
+| [KEGG](https://www.kegg.jp) | Pathway maps | REST API | Free for academic use, no bulk redistribution |
+| [PubMed](https://pubmed.ncbi.nlm.nih.gov) | Biomedical literature | NCBI E-utilities | Publishers' copyright; research use |
+
+**KEGG licence.** KEGG data is fetched live by the Pathways agent and stored only in the
+**private** Hugging Face dataset behind the app. It is never published in a GitHub release.
+The public release snapshot (`data-alzheimer-2026-12-02`) holds Open Targets, STRING, Reactome
+and PubMed data only. On first start, the app builds Alzheimer's version 1 from that release
+and version 2, with KEGG, in the background.
+
+## 3. How the agents collect the data
+
+Each data source has its own agent with its own tool, and its own page in the app (sidebar
+**1 · COLLECT**). Every page explains what the agent does, shows its results as figures and
+tables, and lets you **ask that agent for more data**.
+
+| Agent | What it does |
+|---|---|
+| **Open Targets** | Gets every gene associated with the disease, each with a score between 0 and 1. Genes at or above the seed threshold (0.5 by default) become the **seed genes**: the known disease genes the rest of the system starts from. |
+| **STRING** | Places the seed genes in the protein–protein interaction network and adds their interaction partners. These interactions are the edges the ranking algorithms walk along. |
+| **Pathways** | Finds the Reactome and KEGG pathways each gene belongs to. KEGG's "Human Diseases" maps (`hsa05xxx`) and its large overview maps are left out of the ranking. |
+| **PubMed** | Counts how many papers mention each gene together with the disease, and keeps the most relevant papers of the top candidates as evidence for the hypotheses. |
+
+<table>
+<tr>
+<td><img src="docs/images/agent-opentargets.png" alt="Open Targets agent page"></td>
+<td><img src="docs/images/agent-string.png" alt="STRING agent page"></td>
+</tr>
+<tr>
+<td><img src="docs/images/agent-pathways.png" alt="Pathways agent page"></td>
+<td><img src="docs/images/agent-pubmed.png" alt="PubMed agent page"></td>
+</tr>
+</table>
+
+**Versions.** Every collection run is saved as a numbered, read-only version of the disease's
+data. Asking an agent for more data (a lower seed threshold, more interaction partners, more
+papers per gene, KEGG on or off) creates a new version. Only the steps whose settings changed
+are re-run, and the rest is reused. A versions table in each report shows what changed between
+versions and how the results moved. Users can also run a **targeted PubMed search** for one
+gene from the PubMed page.
+
+A new disease is collected while you watch: the progress of each agent is streamed live.
+A run usually takes 5–25 minutes. One run happens at a time; the others wait in a visible
+queue.
+
+## 4. The Orchestrator: is the data good enough?
+
+Collecting data is not enough: the data must be good enough to rank on. After the four agents
+finish, the **Orchestrator** runs four **data-sufficiency gates**:
+
+| Gate | Question |
+|---|---|
+| Enough seeds | Are there enough known disease genes to start from? |
+| PPI density | Are the seed genes connected enough in the interaction network? |
+| Pathway coverage | Do enough genes belong to at least one pathway? |
+| Literature coverage | Do enough genes have papers about them? |
+
+If a gate fails, the Orchestrator (an LLM agent) decides which agent should fetch more data and
+how. For example, it can ask STRING for more partners per seed, or lower the seed threshold. It
+does this **once per run**, as an automatic fetch-more round. The new data becomes a new version
+labelled "auto". The decision and its reason appear in the run's progress trace on the agent
+pages, so you can always see why a new version appeared.
+
+## 5. One knowledge graph
+
+The four agents' results are merged into one graph (sidebar **2 · GRAPH**):
+
+- **Nodes:** the disease, genes and pathways.
+- **Edges:** disease–gene associations (Open Targets), protein–protein interactions (STRING)
+  and gene–pathway membership (Reactome and KEGG).
+
+Genes are coloured as seed genes (known), novel candidate genes or other genes. Search any gene
+or pathway to see its neighbourhood, and click a node for its scores, pathways, shortest paths
+to the seed genes, and papers.
+
+![Knowledge graph page](docs/images/graph.png)
+
+## 6. Discovering new pathways
+
+This is the main problem: finding genes and pathways that are **near** the known disease genes
+in the graph but **not yet linked** to the disease. The **New pathways** page (sidebar
+**3 · DISCOVER**) is a three-step wizard. You choose the disease, then a focus, and then watch
+the agents work.
+
+![Discover wizard](docs/images/discover.png)
+
+**Step 1: rank candidates with graph algorithms.** Genes are scored by how close they are to the
+seed genes:
+
+- **Random walk with restart (RWR):** a random walker that keeps returning to the seed genes.
+  Genes it visits often are close to the disease module. A degree-normalised variant reduces
+  the advantage of highly connected "hub" genes.
+- **Shortest paths:** how few interaction steps separate a gene from the seed genes.
+- **Adamic-Adar link prediction:** how many neighbours a gene shares with the seed genes,
+  weighting rare shared neighbours more.
+
+Pathways are scored from the scores of their member genes.
+
+- **Candidate genes** are genes that are not seeds and have a weak Open Targets score (below 0.3).
+- **Candidate pathways** are marked *known* if they are already enriched in the seed genes
+  (p < 0.05 with at least 2 seed members), and *new* otherwise.
+
+**Step 2: focus and quality gates.** The user can focus the search with mechanism keywords
+(for example "mitochondria"), choose the ranking method, exclude hub genes and set the number of
+candidates. Two quality gates then check the candidate list:
+
+- **Ranking sanity:** hubs must be only a small share of the list, and no known disease gene
+  may leak in.
+- **Evidence coverage:** at least half of the candidates must have literature to reason with.
+
+If a gate fails, the Orchestrator chooses one action: accept, re-rank degree-normalised,
+exclude hubs, fetch more literature, or answer with a caveat.
+
+**Step 3: Hypothesis ⇄ Critic.** The **Hypothesis agent** writes a card for each top candidate
+(at most 5). A card contains a mechanism chain, the graph evidence, claims from the literature,
+and the remaining uncertainty. The **Critic agent** checks every claim against the papers it
+cites. It accepts the card, asks for a revision or more evidence (up to 2 rounds), or drops it.
+Only accepted cards are cited in the report.
+
+<table>
+<tr>
+<td><img src="docs/images/report-candidates.png" alt="Candidate genes table in a report"></td>
+<td><img src="docs/images/report-hypothesis.png" alt="A hypothesis card accepted by the Critic"></td>
+</tr>
+</table>
+
+## 7. Does it work? Evaluation
+
+We test the ranking with **hide-and-recover**:
+
+1. Hide 20% of the known disease (seed) genes.
+2. Rank the graph from the remaining seed genes.
+3. Check whether the hidden genes, and the pathways enriched in them, come back near the top.
+4. Repeat 20 times with different random splits.
+
+- **Genes:** AUROC and recall@20 for the hidden genes, compared with a **degree** baseline
+  (simply ranking the most connected genes first).
+- **Pathways:** AUROC and precision@10 for the hidden disease–pathway links, compared with
+  **enrichment** and **pathway size** baselines.
+
+Results for Alzheimer's disease (version 2, with KEGG):
+
+| Genes | AUROC | Recall@20 | | Pathways | AUROC | Precision@10 |
+|---|---|---|---|---|---|---|
+| degree (baseline) | 0.707 | 0.064 | | size (baseline) | 0.791 | 0.072 |
+| RWR | 0.611 | 0.122 | | RWR mass | 0.786 | 0.044 |
+| Adamic-Adar | 0.589 | 0.150 | | RWR sqrt | 0.756 | 0.072 |
+| shortest paths | 0.550 | 0.108 | | enrichment (baseline) | 0.726 | 0.022 |
+| RWR degree-normalised | 0.530 | 0.139 | | shortest paths mean | 0.612 | 0.000 |
+
+**What this means.** The graph methods put about two to three times more hidden genes in their
+top 20 than the degree baseline (recall@20). However, the baseline has a higher AUROC over the
+whole ranking, which suggests a hub bias in the network. This is tracked in
+[issue #6](../../issues/6). Every report contains this evaluation for its own disease and
+version.
+
+![Evaluation section of a report](docs/images/report-evaluation.png)
+
+## 8. The report and the chat
+
+**The report** (sidebar **4 · RESULTS → Reports & evaluation**) is written like a short
+journal article, with these sections:
+
+1. Abstract
+2. Data
+3. Knowledge graph
+4. Evaluation
+5. Candidate genes
+6. Candidate pathways
+7. Hypotheses
+8. Limitations
+9. References
+
+Superscript citations and the reference list come **only from Critic-accepted cards**. Other
+papers are labelled "retrieved literature (not reviewed by the Critic)". The report downloads as
+**Markdown** or prints to a **PDF**.
+
+![A discovery report](docs/images/report.png)
+
+**Ask the agents** answers free-form questions about the genes, pathways and papers of a run.
+The agents plan, query the knowledge graph and check every citation before answering.
+
+![Ask the agents](docs/images/ask.png)
+
+## 9. The web app at a glance
+
+The sidebar follows the research workflow from top to bottom, under a disease and version
 selector:
 
 | Group | Page | What it shows |
@@ -76,41 +274,41 @@ selector:
 | 2 · GRAPH | Knowledge graph | The merged graph (Cytoscape.js), with a gene drawer |
 | 3 · DISCOVER | New pathways | Focus form and the live agent run (candidates, gates, decision, cards) |
 | 4 · RESULTS | Reports & evaluation | The discovery reports, each with the hide-and-recover evaluation and a table comparing the data versions |
-| | Ask the agents | Free-form questions answered by the Orchestrator, Hypothesis and Critic agents |
+| | Ask the agents | Free-form questions answered by the agents |
 
-Status glyphs: ● done, ◐ running, ○ waiting, ✕ failed. The home page searches Open Targets for
-any disease; a new one is collected by the four agents while you watch.
+Status glyphs: ● done, ◐ running, ○ waiting, ✕ failed.
 
-## Evaluation
+**Limits on the public demo.** The demo uses a separate OpenAI project with a hard budget
+limit. On top of that:
 
-Hide-and-recover: 20% of the known disease (seed) genes are hidden, the graph is ranked from
-the remaining ones, and we check whether the hidden genes and their pathways come back. This
-is repeated 20 times with different random splits.
+- One job runs at a time; the others wait in a visible queue.
+- 3 collection runs per UTC day (`APP_DAILY_RUNS`). The automatic fetch-more round uses its run's
+  slot.
+- 5 questions per browser session (`APP_SESSION_LIMIT`).
+- 20 questions, discoveries and targeted PubMed searches per UTC day, shared by all visitors
+  (`APP_DAILY_LIMIT`).
+- Each discovery is capped at 24 LLM calls, 20 tool calls and 5 cards. Each chat question is
+  capped at 16 LLM calls and 20 tool calls.
 
-- **Genes:** AUROC and recall@20 for the hidden genes.
-- **Pathways:** the pathways enriched in the hidden genes (p < 0.05 and at least 2 hidden
-  genes) are the hidden disease–pathway links; we report AUROC and precision@10.
+The counters are kept in the run store, so a restart does not reset them.
 
-Each method is compared with a degree baseline (genes) and with enrichment and pathway size
-(pathways). The results are in the Evaluation section of every report.
+## 10. Deliverables checklist (Project 3)
 
-## Data sources
+| Requirement | Where |
+|---|---|
+| Takes a disease name | Home page disease search (any Open Targets disease); CLI `python -m alzgraph <disease>` |
+| One agent per tool: disease–gene, protein interactions, pathways, literature | Sidebar 1 · COLLECT, one page per agent; `src/alzgraph/sources/`, `src/alzgraph/pipeline/collect.py` |
+| Orchestrated multi-agent system (LLM agents, LangGraph) | Orchestrator gates and fetch-more (`src/alzgraph/pipeline/`), Hypothesis and Critic agents (`src/alzgraph/agents/`, `src/alzgraph/discovery/`) |
+| Merge the results into one graph | 2 · GRAPH → Knowledge graph; `src/alzgraph/graph/build.py` |
+| Rank candidates with shortest paths, random walks, link prediction | 3 · DISCOVER → New pathways; `src/alzgraph/ranking/methods.py` |
+| Explained report citing the evidence for each hypothesis | 4 · RESULTS → Reports & evaluation; Markdown and PDF export; `src/alzgraph/discovery/report.py` |
+| Hide known links and check they are found again | Evaluation section of every report; `src/alzgraph/ranking/evaluate.py` |
+| Datasets: Open Targets, Reactome, KEGG, STRING, PubMed | All five, see [Where the data comes from](#2-where-the-data-comes-from) |
+| Online platform reachable from a public URL | Hugging Face Space: https://daffakautsar-alzgraph.hf.space |
+| Demo video: data → graph → analysis → results | To do; it follows the sidebar from top to bottom |
+| Submission PDF (names, project, platform link, video link) | To do |
 
-| Source | What we use it for | Access | Licence |
-|---|---|---|---|
-| [Open Targets Platform](https://platform.opentargets.org) | Disease–target associations | GraphQL API | CC0 |
-| [STRING](https://string-db.org) | Protein–protein interactions | REST API | CC BY 4.0 |
-| [Reactome](https://reactome.org) | Curated biological pathways | REST API | CC0 / CC BY 4.0 |
-| [KEGG](https://www.kegg.jp) | Pathway maps | REST API | Free for academic use, no bulk redistribution |
-| [PubMed](https://pubmed.ncbi.nlm.nih.gov) | Biomedical literature | NCBI E-utilities | Publishers' copyright; research use |
-
-**KEGG** data is fetched live by the Pathways agent and stored only in the **private** Hugging
-Face dataset that backs the app. It is never published in a GitHub release: the public release
-snapshot (`data-alzheimer-2026-12-02`) holds Open Targets, STRING, Reactome and PubMed data only.
-On first start the app seeds Alzheimer's version 1 from that release and builds version 2 with
-KEGG in the background.
-
-## Run locally
+## 11. Run it yourself
 
 ```bash
 python -m venv .venv
@@ -121,15 +319,16 @@ cp .env.example .env          # then fill in the values
 
 Commands use `.venv/Scripts/python` (on macOS/Linux use `.venv/bin/python`).
 
-Development: the API (uvicorn, started by `python -m alzgraph.api`) on port 8000, and Vite on
-http://localhost:5173, which proxies `/api` to it:
+**Development.** The API runs on port 8000 (uvicorn, started by `python -m alzgraph.api`), and
+Vite serves the frontend on http://localhost:5173 and proxies `/api` to the API:
 
 ```bash
 PORT=8000 .venv/Scripts/python -m alzgraph.api
 npm --prefix web run dev
 ```
 
-Production image (the same one the Hugging Face Space builds), on http://localhost:7860:
+**Production image.** This is the image the Hugging Face Space builds. It runs on
+http://localhost:7860:
 
 ```bash
 docker build -t alzgraph-web . && docker run -p 7860:7860 --env-file .env alzgraph-web
@@ -152,24 +351,10 @@ Deploying to a Hugging Face Space: see [deploy/hf-space/README.md](deploy/hf-spa
 | `NCBI_API_KEY`, `NCBI_EMAIL` | unset | PubMed E-utilities. |
 | `HF_TOKEN`, `ALZGRAPH_HF_DATASET` | unset | Sync the run store with a private HF dataset; unset means local only. |
 | `APP_SESSION_LIMIT` | `5` | Chat questions per browser session. |
-| `APP_DAILY_LIMIT` | `20` | Chat questions and discoveries per UTC day, for the whole app. |
+| `APP_DAILY_LIMIT` | `20` | Questions, discoveries and targeted PubMed searches per UTC day, for the whole app. |
 | `APP_DAILY_RUNS` | `3` | Collection runs (new disease or fetch-more) per UTC day. |
 
-### Limits
-
-The public demo uses a separate OpenAI project with a hard budget limit, and:
-
-- one job at a time; others wait in a visible queue;
-- `APP_DAILY_RUNS` (3) collection runs per UTC day; the automatic fetch-more round counts in
-  its run's slot;
-- `APP_SESSION_LIMIT` (5) questions per session and `APP_DAILY_LIMIT` (20) questions and
-  discoveries per UTC day;
-- each discovery is capped at 24 LLM calls and 20 tool calls, with at most 5 cards; each chat
-  question at 16 LLM calls and 20 tool calls.
-
-Counters are kept in the run store, so a restart does not reset them.
-
-## Command line (still supported)
+### Command line (still supported)
 
 ```bash
 .venv/Scripts/python -m alzgraph alzheimer --auto      # collect, rank and write reports/ (15-25 min)
@@ -178,12 +363,12 @@ Counters are kept in the run store, so a restart does not reset them.
     --snapshot dist/snapshot-MONDO_0004975-2026-12-02.zip --trace
 ```
 
-The first command caches raw data under `data/cache/` and writes the report, `graph.png` and
-`graph.html` to `reports/` (flags: `--disease-id`, `--refresh`, `--skip-llm`, `--no-open`).
-The last one answers a question from a snapshot and prints one trace line per step. The
-snapshot can also be downloaded from the release `data-alzheimer-2026-12-02`.
+- The first command caches raw data under `data/cache/` and writes the report, `graph.png` and
+  `graph.html` to `reports/`. Flags: `--disease-id`, `--refresh`, `--skip-llm`, `--no-open`.
+- The last command answers a question from a snapshot and prints one trace line per step.
+- The snapshot can also be downloaded from the release `data-alzheimer-2026-12-02`.
 
-## Tests
+### Tests
 
 ```bash
 .venv/Scripts/python -m pytest -m "not regression and not network and not llm"   # offline suite
@@ -195,23 +380,7 @@ npm --prefix web run build
 `-m llm` runs the real-LLM tests (costs money) and `-m network` calls the live APIs. Any
 explicit `-m` replaces the default filter, so add `and not llm` unless you mean to pay.
 
-## Deliverables checklist (Project 3)
-
-| Requirement | Where |
-|---|---|
-| Takes a disease name | Home page disease search (any Open Targets disease); CLI `python -m alzgraph <disease>` |
-| One agent per tool: disease–gene, protein interactions, pathways, literature | Sidebar 1 · COLLECT, one page per agent; `src/alzgraph/sources/`, `src/alzgraph/pipeline/collect.py` |
-| Orchestrated multi-agent system (LLM agents, LangGraph) | Orchestrator gates and fetch-more (`src/alzgraph/pipeline/`), Hypothesis and Critic agents (`src/alzgraph/agents/`, `src/alzgraph/discovery/`) |
-| Merge the results into one graph | 2 · GRAPH → Knowledge graph; `src/alzgraph/graph/build.py` |
-| Rank candidates with shortest paths, random walks, link prediction | 3 · DISCOVER → New pathways; `src/alzgraph/ranking/methods.py` |
-| Explained report citing the evidence for each hypothesis | 4 · RESULTS → Reports & evaluation; Markdown and PDF export; `src/alzgraph/discovery/report.py` |
-| Hide known links and check they are found again | Evaluation section of every report; `src/alzgraph/ranking/evaluate.py` |
-| Datasets: Open Targets, Reactome, KEGG, STRING, PubMed | All five, see [Data sources](#data-sources) |
-| Online platform reachable from a public URL | Hugging Face Space: https://daffakautsar-alzgraph.hf.space |
-| Demo video: data → graph → analysis → results | To do; it follows the sidebar from top to bottom |
-| Submission PDF (names, project, platform link, video link) | To do |
-
-## Tech stack
+## 12. Tech stack
 
 - **Backend:** Python, FastAPI, Server-Sent Events, NetworkX, LangGraph, OpenAI-compatible LLM
   (e.g. `gpt-4.1-mini`, set with `LLM_MODEL`)
@@ -231,7 +400,8 @@ workflow, commit messages and how pull requests are reviewed.
 |---|---|
 | Daffa Kautsar | |
 | Salahuddin Yusuf Zhafran Fajr | Orchestrator Development |
-| | |
+| Faisal Firdaus | |
+| Muhammad Heru Redyanto | |
 
 ## Disclaimer
 
