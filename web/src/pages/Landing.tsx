@@ -56,7 +56,7 @@ export function Landing() {
       </p>
       <div className="mt-8">
         <DiseaseSearch onPick={(d) => void pick(d)} autoFocus />
-        <p className="mt-1 text-[0.8rem] leading-snug text-ink-muted">
+        <p className="-mt-1 text-[0.8rem] leading-snug text-ink-muted">
           Picking a disease opens its discovery. A new disease is first collected by the four
           agents (5–25 minutes).
         </p>

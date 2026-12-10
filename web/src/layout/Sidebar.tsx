@@ -67,9 +67,11 @@ export function Sidebar() {
         </div>
       ))}
 
-      <Link to="/guide" className="mt-auto inline-flex min-h-9 items-center self-start border-t border-rule pt-3 text-[0.82rem] text-primary underline-offset-2 hover:underline">
-        About &amp; how to use
-      </Link>
+      <div className="mt-auto border-t border-rule pt-2">
+        <Link to="/guide" className="inline-flex min-h-9 items-center text-[0.82rem] text-primary underline-offset-2 hover:underline">
+          About &amp; how to use
+        </Link>
+      </div>
     </nav>
   )
 }

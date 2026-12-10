@@ -106,7 +106,7 @@ export function DiseaseSearch({ onPick, autoFocus = false }: {
   else if (answer && hits.length === 0) status = `No disease in Open Targets matches “${term}”.`
 
   return (
-    <div className="max-w-[44rem]">
+    <div>
       <label htmlFor={`${id}-input`} className="sr-only">
         Search for a disease
       </label>
