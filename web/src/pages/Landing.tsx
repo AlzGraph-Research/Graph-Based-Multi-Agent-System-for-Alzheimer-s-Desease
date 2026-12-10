@@ -80,7 +80,7 @@ export function Landing() {
 }
 
 const STATUS_WORD = {
-  ready: { text: 'ready', className: 'text-ok' },
+  ready: { text: 'studied', className: 'text-ok' },
   collecting: { text: 'collecting', className: 'text-primary' },
   failed: { text: 'failed', className: 'text-destructive' },
 } as const
@@ -88,6 +88,8 @@ const STATUS_WORD = {
 function StudiedCard({ run }: { run: RunSummary }) {
   const latest = run.versions[run.versions.length - 1]
   const ready = run.default_version !== null
+  // the version the card opens: the default one when finished, else the latest
+  const shown = (ready ? run.versions.find((m) => m.version === run.default_version) : null) ?? latest
   const status = ready ? 'ready'
     : latest?.status === 'failed' ? 'failed' : 'collecting'
   const to = ready
@@ -99,8 +101,8 @@ function StudiedCard({ run }: { run: RunSummary }) {
           className="group flex h-full min-h-11 flex-col gap-1.5 rounded-sm border border-rule bg-panel px-5 py-4 transition-colors hover:border-primary focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
       <span className="font-serif text-[1.15rem] leading-snug font-semibold text-ink">{run.disease_name}</span>
       <span className="text-[0.75rem] text-ink-muted tabular-nums">
-        {run.disease_id}{latest ? ` · v${latest.version}` : ''}
-        {latest?.created_at ? ` · ${latest.created_at.slice(0, 10)}` : ''}
+        {run.disease_id}{shown ? ` · v${shown.version}` : ''}
+        {shown?.created_at ? ` · ${shown.created_at.slice(0, 10)}` : ''}
       </span>
       <span className={`text-[0.8rem] font-medium ${word.className}`}>{word.text}</span>
       <span className="mt-auto pt-2 text-[0.85rem] font-medium text-primary group-hover:underline underline-offset-2">

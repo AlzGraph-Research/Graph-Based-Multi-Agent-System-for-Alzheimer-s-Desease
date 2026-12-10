@@ -92,7 +92,7 @@ function CollectStep({ meta, onDone }: { meta: VersionMeta; onDone: () => void }
       {status !== 'failed' && (
         <p className="mt-1 mb-4 max-w-[44rem] text-[0.88rem] text-ink-muted">
           Usually 5–25 minutes, depending on how much is known about the disease. You can leave
-          this page: the sidebar shows each agent’s status, and the disease stays selected.
+          this page: the sidebar shows each agent’s status, you can come back to this disease from the first page.
         </p>
       )}
       <div className={status === 'failed' ? 'mt-4' : undefined}>

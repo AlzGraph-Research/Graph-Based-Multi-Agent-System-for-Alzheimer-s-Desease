@@ -51,7 +51,7 @@ interface Step {
   pages: string
 }
 
-/** Project 3's requirements, in the order of the disease sidebar. */
+/** Project 3's requirements, in the order of the workflow: collect, graph, discover, results. */
 const STEPS: Step[] = [
   {
     step: 'Collect',

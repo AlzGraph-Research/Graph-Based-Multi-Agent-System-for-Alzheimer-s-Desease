@@ -54,6 +54,16 @@ describe('RunProvider', () => {
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|2|Disease one'))
   })
 
+  it('falls back to the latest version when none is finished', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
+      { disease_id: 'D3', disease_name: 'Disease three', default_version: null,
+        versions: [{ ...version(1, 'running'), disease_id: 'D3', disease_name: 'Disease three' }] },
+    ]))))
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} onerror = null })
+    renderAt('/disease/D3/discover')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D3|1|Disease three'))
+  })
+
   it('keeps an unknown ?v= with no meta', async () => {
     renderAt('/disease/D1/graph?v=9')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|9|-'))

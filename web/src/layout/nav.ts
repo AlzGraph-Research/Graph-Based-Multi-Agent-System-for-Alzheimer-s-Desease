@@ -33,14 +33,3 @@ export const NAV: NavGroup[] = [
     ],
   },
 ]
-
-/** The group and label of a path (`/disease/<id>/<sub>`), for page headings. */
-export function navEntry(path: string): { group: string; label: string } | null {
-  const sub = path.replace(/^\/disease\/[^/]+\//, '')
-  for (const g of NAV) {
-    for (const i of g.items) {
-      if (sub === i.sub || sub.startsWith(i.sub + '/')) return { group: g.title, label: i.label }
-    }
-  }
-  return null
-}

@@ -1,20 +1,16 @@
-import { useLocation, useParams } from 'react-router'
+import { Link } from 'react-router'
 import { PageHeader } from '@/components/PageHeader'
-import { navEntry } from '@/layout/nav'
 
-/** Stand-in page for routes whose content arrives in later tasks: shows its title in the shell. */
+/** The 404 page: shown for any address the app has no page for. */
 export function Placeholder({ title, eyebrow }: { title?: string; eyebrow?: string }) {
-  const { pathname } = useLocation()
-  const { discoveryId } = useParams()
-  const entry = navEntry(pathname)
-  const heading = title ?? (discoveryId ? 'Report' : entry?.label ?? 'Page not found')
-
   return (
     <article>
-      <PageHeader eyebrow={eyebrow ?? (entry?.group || 'ALZGRAPH')} title={heading} />
+      <PageHeader eyebrow={eyebrow ?? 'ALZGRAPH'} title={title ?? 'Page not found'} />
       <p className="prose-serif text-ink-muted">
-        {discoveryId ? <>Discovery <code className="font-sans text-sm">{discoveryId}</code>. </> : null}
-        This page is being built.
+        There is no page at this address.{' '}
+        <Link to="/" className="font-medium text-primary underline-offset-2 hover:underline">
+          Search for a disease →
+        </Link>
       </p>
     </article>
   )

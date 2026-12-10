@@ -63,7 +63,8 @@ function select(runs: RunSummary[], d: string | null, v: string | null) {
   const asked = v && Number.isInteger(Number(v)) ? Number(v) : null
   const run = runs.find((r) => r.disease_id === d)
   if (!run) return { diseaseId: d, version: asked, meta: null }
-  const n = asked ?? run.default_version
+  // no finished version yet: fall back to the latest, so a collecting disease shows its progress
+  const n = asked ?? run.default_version ?? run.versions[run.versions.length - 1]?.version ?? null
   const meta = run.versions.find((m) => m.version === n) ?? null
   return { diseaseId: run.disease_id, version: n, meta }
 }

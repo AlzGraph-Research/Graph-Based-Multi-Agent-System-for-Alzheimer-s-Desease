@@ -124,6 +124,19 @@ describe('Landing', () => {
     expect(where()).toBe('/disease/D1/reports')
   })
 
+  it('a card shows the version it opens, with matching words', () => {
+    renderLanding(state([
+      { disease_id: 'D4', disease_name: 'Disease four', default_version: 2,
+        versions: [mk('D4', 1, 'done'), mk('D4', 2, 'done'), mk('D4', 3, 'running')] },
+      ...runs.slice(1),
+    ]))
+    const card = screen.getByRole('link', { name: /Disease four/ })
+    expect(card.textContent).toContain('D4 · v2')
+    expect(card.textContent).not.toContain('v3')
+    expect(card.textContent).toContain('studied')
+    expect(screen.getByRole('link', { name: /Disease three/ }).textContent).toContain('collecting')
+  })
+
   it('a disease without a finished version opens its progress', () => {
     renderLanding(state(runs))
     fireEvent.click(screen.getByRole('link', { name: /Disease three/ }))
