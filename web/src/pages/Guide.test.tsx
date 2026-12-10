@@ -35,6 +35,18 @@ function renderGuide() {
 }
 
 describe('Guide', () => {
+  it('opens with About AlzGraph and Table 1', async () => {
+    renderGuide()
+    expect(screen.getByRole('heading', { level: 2, name: 'About AlzGraph' })).toBeTruthy()
+    expect(screen.getByText('The system mapped to the project requirements.')).toBeTruthy()
+    expect(screen.getByText('ABOUT & HOW TO USE')).toBeTruthy()
+  })
+
+  it('never refers to the old sidebar groups', async () => {
+    renderGuide()
+    expect(screen.queryByText(/1 · collect|choose a disease .* in the sidebar/i)).toBeNull()
+  })
+
   it('walks through both paths: a new disease and one already collected', async () => {
     renderGuide()
     expect(screen.getByRole('heading', { level: 1, name: 'How to use AlzGraph' })).toBeTruthy()

@@ -44,6 +44,48 @@ function reused(agent: AgentName, reruns: string[]): string {
   return kept.length ? kept.join(', ') : 'nothing'
 }
 
+interface Step {
+  step: string
+  requirement: string
+  system: ReactNode
+  pages: string
+}
+
+/** Project 3's requirements, in the order of the disease sidebar. */
+const STEPS: Step[] = [
+  {
+    step: 'Collect',
+    requirement: 'Collect data with one agent per source',
+    system: <>Four agents: <b>Open Targets</b> (disease–gene associations), <b>STRING</b>{' '}
+      (protein–protein interactions), <b>Pathways</b> (Reactome and KEGG) and <b>PubMed</b>{' '}
+      (literature co-mentions and evidence papers).</>,
+    pages: 'Collected data: Open Targets, STRING, Pathways, PubMed',
+  },
+  {
+    step: 'Graph',
+    requirement: 'Merge the sources into one knowledge graph',
+    system: <>Genes, pathways and the disease become nodes; interactions and pathway membership
+      become edges. Strongly associated genes are marked as <i>seeds</i>.</>,
+    pages: 'Knowledge graph',
+  },
+  {
+    step: 'Discover',
+    requirement: 'Rank candidates with graph algorithms',
+    system: <>Genes and pathways near the seeds are ranked by <b>random walk with restart</b>,
+      <b> shortest paths</b> and <b>Adamic-Adar link prediction</b>; agents turn the best
+      candidates into hypotheses.</>,
+    pages: 'Run a new discovery',
+  },
+  {
+    step: 'Results',
+    requirement: 'Evaluate, and report with citations',
+    system: <>Each method is <b>evaluated by hiding known links</b>: some seed genes are hidden
+      and we measure how well the method finds them again. A <b>cited report</b> explains the
+      candidates; only papers a Critic agent accepted are cited.</>,
+    pages: 'Reports, Ask the agents',
+  },
+]
+
 function Section({ id, title, children }: { id: string; title: string; children: ReactNode }) {
   return (
     <section className="mt-10" aria-labelledby={id}>
@@ -53,12 +95,18 @@ function Section({ id, title, children }: { id: string; title: string; children:
   )
 }
 
-/** A user guide: the two ways in (new disease, collected disease), fetch-more, versions and results. */
+/** About the project and a user guide: the two ways in (new disease, collected disease), fetch-more, versions and results. */
 export function Guide() {
   const { data: schema, error } = useApi<SettingsSchema>('/settings/schema')
-  const to = (pathname: string, label: string) => (
-    <Link to={pathname} className="text-primary underline-offset-2 hover:underline">{label}</Link>
+  const search = (
+    <Link to="/" className="text-primary underline-offset-2 hover:underline">search on the first page</Link>
   )
+  const stepColumns: Column<Step>[] = [
+    { key: 'step', label: 'Step', render: (s) => <span className="whitespace-nowrap font-semibold">{s.step}</span> },
+    { key: 'requirement', label: 'Project requirement' },
+    { key: 'system', label: 'In this system', render: (s) => s.system },
+    { key: 'pages', label: 'Where in the app' },
+  ]
 
   const settingRows: SettingRow[] = schema
     ? AGENTS.flatMap((agent) => [...schema.fetch_more[agent]].sort()
@@ -87,31 +135,42 @@ export function Guide() {
   return (
     <article>
       <header className="mb-5">
-        <div className="text-[0.7rem] font-medium tracking-[0.08em] text-ink-muted">GUIDE</div>
+        <div className="text-[0.7rem] font-medium tracking-[0.08em] text-ink-muted">ABOUT & HOW TO USE</div>
         <h1 className="mt-1 font-serif text-[1.9rem] leading-tight font-semibold">How to use AlzGraph</h1>
       </header>
 
-      <div className="prose-serif max-w-[44rem]">
+      <Section id="about" title="About AlzGraph">
         <p>
-          AlzGraph looks for new pathways of a disease in four steps, the four groups of the
-          sidebar: <b>collect</b> the data, merge it into a <b>graph</b>, <b>discover</b> candidate
-          genes and pathways, and read the <b>results</b>. This page explains how to go through them,
-          whether you start from a new disease or from one that is already collected.
+          AlzGraph is a graph-based multi-agent system that proposes disease mechanisms worth testing,
+          starting with Alzheimer disease. Agents collect what public databases know about the
+          disease, the data is merged into one knowledge graph, graph algorithms rank genes and
+          pathways that sit close to the known disease genes but are not yet linked to it, and a
+          cited report explains the strongest candidates.
+        </p>
+        <p>
+          Table 1 shows how each step answers a requirement of Project 3. The rest of this page
+          explains how to study a new disease, explore a collected one, fetch more data and read the
+          results.
         </p>
         <p>
           <b>What you need:</b> only a web browser; there is nothing to install. On the public demo
           the server sleeps after an hour without visitors, so the first page may take 1–3 minutes
           to load.
         </p>
+      </Section>
+
+      <div className="mt-5 max-w-[56rem]">
+        <JournalTable number={1} caption="The system mapped to the project requirements."
+                      columns={stepColumns} rows={STEPS} rowKey={(s) => s.step} />
       </div>
 
       <Section id="new-disease" title="1. Study a new disease">
         <ol>
-          <li>Open {to('/discover', 'New pathways')} and search for the disease. The search uses
-            Open Targets, so any disease it knows can be used (e.g. Parkinson disease, asthma).</li>
-          <li>If the disease is marked <i>ready</i>, someone already collected it: go on as in
-            section 2. Otherwise start the collection. The four agents (Open Targets, STRING,
-            Pathways, PubMed) then gather the data with the default settings of Table 1.</li>
+          <li>Use the {search} to look for the disease. The search uses Open Targets, so any
+            disease it knows can be used (e.g. Parkinson disease, asthma).</li>
+          <li>If the disease is already collected, open it and go on as in section 2. Otherwise
+            start the collection. The four agents (Open Targets, STRING, Pathways, PubMed) then
+            gather the data with the default settings of Table 2.</li>
           <li>Watch the progress: each agent shows ○ waiting, ◐ running, ● done or ✕ failed. A run
             usually takes 5–25 minutes. Only one runs at a time; others wait in a visible queue.
             You can leave the page and come back.</li>
@@ -120,53 +179,54 @@ export function Guide() {
             enough literature. If one fails, it asks the matching agent for more data once, which
             creates a new version marked <i>Automatic (Orchestrator)</i>; its reason is shown in the
             run's progress.</li>
-          <li>Then look at what each agent found on its page in <b>1 · COLLECT</b>, and continue
-            with the discovery (section 5).</li>
+          <li>Then look at what each agent found on its page under <b>Collected data</b> in the
+            disease's sidebar, and continue with the discovery (section 5).</li>
         </ol>
       </Section>
 
       <div className="mt-5 max-w-[56rem]">
         {error && <Notice tone="error">The default settings could not be loaded ({error}).</Notice>}
         {schema && (
-          <JournalTable number={1} columns={settingColumns} rows={settingRows}
+          <JournalTable number={2} columns={settingColumns} rows={settingRows}
                         rowKey={(r) => r.setting}
                         caption="Default collection settings of a new disease, and the range a fetch-more may use." />
         )}
       </div>
 
       <Section id="collected-disease" title="2. Explore a disease that is already collected">
-        <p>Alzheimer disease is preloaded. Choose a disease and a data version in the sidebar
-          (<b>DISEASE</b> and <b>DATA VERSION</b>); every page then shows that version.</p>
+        <p>Alzheimer disease is preloaded, and the first page lists the diseases already studied.
+          Open one to get its own sidebar; choose a data version there (<b>DATA VERSION</b>) and
+          every page of the disease shows that version. To switch disease, go back with
+          {' '}<b>← All diseases</b>.</p>
         <ol>
-          <li><b>1 · COLLECT</b>: one page per agent. Each explains what the agent does and shows
-            its results as figures and tables: {to('/collect/opentargets', 'Open Targets')} (the
-            disease genes and their scores), {to('/collect/string', 'STRING')} (protein
-            interactions), {to('/collect/pathways', 'Pathways')} (Reactome and KEGG membership)
-            and {to('/collect/pubmed', 'PubMed')} (literature co-mentions and evidence papers).</li>
-          <li><b>2 · GRAPH</b>: the {to('/graph', 'Knowledge graph')} merges the four sources.
+          <li><b>Reports</b>: the discoveries already made for the disease, such as Alzheimer's
+            default report, with an overview of the selected version.</li>
+          <li><b>Collected data</b>: one page per agent. Each explains what the agent does and
+            shows its results as figures and tables: <b>Open Targets</b> (the disease genes and
+            their scores), <b>STRING</b> (protein interactions), <b>Pathways</b> (Reactome and
+            KEGG membership) and <b>PubMed</b> (literature co-mentions and evidence papers).</li>
+          <li><b>Explore</b>: the disease's <b>Knowledge graph</b> page merges the four sources.
             Search a gene or pathway and click a node for its scores, pathways, shortest paths to
-            the seed genes and papers.</li>
-          <li><b>3 · DISCOVER</b> and <b>4 · RESULTS</b>: see sections 5 and 6. Earlier
-            discoveries of the disease, such as Alzheimer's default report, are listed under
-            {' '}{to('/reports', 'Reports & evaluation')}.</li>
+            the seed genes and papers. <b>Ask the agents</b> answers questions about the version
+            (section 6).</li>
         </ol>
         <p>If an agent's data looks too thin, ask that agent for more (section 3).</p>
       </Section>
 
       <Section id="fetch-more" title="3. Not enough data? Fetch more">
         <p>At the bottom of each agent page, the <b>fetch-more</b> panel changes that agent's
-          settings (Table 1 gives the allowed ranges). For example: lower the minimum association
+          settings (Table 2 gives the allowed ranges). For example: lower the minimum association
           score to get more seed genes, add more STRING partners per seed, include KEGG, or keep
           more papers per gene. On the PubMed page you can also run a <b>targeted search</b> for
           one gene.</p>
         <p>A fetch-more does not re-download everything. The agent you changed and the steps
-          after it run again; earlier data is reused (Table 2). A fetch-more counts as one of the
+          after it run again; earlier data is reused (Table 3). A fetch-more counts as one of the
           day's collection runs.</p>
       </Section>
 
       <div className="mt-5 max-w-[56rem]">
         {schema && (
-          <JournalTable number={2} columns={rerunColumns} rows={rerunRows} rowKey={(r) => r.agent}
+          <JournalTable number={3} columns={rerunColumns} rows={rerunRows} rowKey={(r) => r.agent}
                         caption="What a fetch-more on each page reruns, and what it reuses." />
         )}
       </div>
@@ -177,7 +237,7 @@ export function Guide() {
           Every collection or fetch-more creates the next version, built on the disease's latest
           finished version. So fetch-mores add up: asking STRING for more partners makes v3, and a
           PubMed fetch-more after it makes v4, which keeps v3's STRING data.</p>
-        <p>The version list in the sidebar says where each version came from:</p>
+        <p>The version list in the disease's sidebar says where each version came from:</p>
         <ul>
           <li><b>Initial</b>: the first collection of a new disease.</li>
           <li><b>Fetch more</b>: a user asked an agent for more data.</li>
@@ -192,7 +252,9 @@ export function Guide() {
       </Section>
 
       <Section id="discover" title="5. Run a discovery">
-        <p>Open {to('/discover', 'New pathways')}, choose the disease and version, then set a focus:</p>
+        <p>On a disease's page, press <b>Run a new discovery</b> in its sidebar. It uses the version
+          chosen in the sidebar; for a disease that is not collected yet, the {search} starts the
+          collection first. Then set a focus:</p>
         <ul>
           <li><b>Mechanism keywords</b> (optional): only genes in pathways whose names match are
             ranked, e.g. <i>inflammation</i>, <i>mitochondria</i>, <i>synapse</i>.</li>
@@ -210,14 +272,14 @@ export function Guide() {
 
       <Section id="results" title="6. Read the results">
         <ul>
-          <li><b>{to('/reports', 'Reports & evaluation')}</b>: each discovery's report, like a short
+          <li><b>Reports</b>: each discovery's report, like a short
             article: abstract, data, graph, evaluation, candidate genes and pathways, hypotheses,
             limitations and references. Superscript citations come only from cards the Critic
             accepted. Download it as Markdown or PDF.</li>
           <li><b>Evaluation</b>: known disease genes are hidden and the method must find them
             again. AUROC 0.5 means no better than random; the baselines (degree, pathway size,
             enrichment) show what a simple rule achieves.</li>
-          <li><b>{to('/ask', 'Ask the agents')}</b>: ask about the genes, pathways and papers of the
+          <li><b>Ask the agents</b>: ask about the genes, pathways and papers of the
             selected version; the answer cites its sources.</li>
         </ul>
         <p><b>Daily limits on the public demo:</b> 3 collection runs (new disease or fetch-more),
