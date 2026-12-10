@@ -88,6 +88,28 @@ describe('Landing', () => {
     expect(refresh).toHaveBeenCalled()
   })
 
+  it('ignores a second pick while the collection is starting', async () => {
+    let release: (r: Response) => void = () => {}
+    const fetchMock = vi.mocked(fetch)
+    reply = () => new Response('{}')
+    fetchMock.mockImplementation(async (url, init) => {
+      if (init?.method === 'POST') return new Promise<Response>((res) => { release = res })
+      if (String(url).startsWith('/api/diseases/search')) {
+        return new Response(JSON.stringify([{ id: 'NEW', name: 'New disease', description: '' }]))
+      }
+      return new Response('{}', { status: 404 })
+    })
+    renderLanding(state(runs))
+    await search('new', 'New disease')
+    await screen.findByText(/Starting the collection for New disease/)
+    await search('new disease', 'New disease')
+    const posts = () => fetchMock.mock.calls.filter(([, init]) => init?.method === 'POST').length
+    expect(posts()).toBe(1)
+    release(new Response(JSON.stringify(mk('NEW', 1, 'queued')), { status: 202 }))
+    await waitFor(() => expect(where()).toBe('/disease/NEW/discover?v=1'))
+    expect(posts()).toBe(1)
+  })
+
   it('shows the run limit message under the search', async () => {
     reply = () => new Response(JSON.stringify({ detail: 'Daily limit reached.' }), { status: 429 })
     renderLanding(state(runs))

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { api, ApiError } from '@/api/client'
 import type { RunSummary, VersionMeta } from '@/api/types'
@@ -14,14 +14,18 @@ export function Landing() {
   const navigate = useNavigate()
   const [starting, setStarting] = useState<string | null>(null)
   const [notice, setNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
+  // A ref, not state: a second pick in the same tick must already see the first one.
+  const busy = useRef(false)
 
   async function pick(d: PickedDisease) {
+    if (busy.current) return
     setNotice(null)
     const ready = runs.find((r) => r.disease_id === d.id)?.default_version
     if (ready !== undefined && ready !== null) {
       navigate(diseasePath(d.id, 'discover', ready))
       return
     }
+    busy.current = true
     setStarting(d.name)
     try {
       // 202: a new version is queued; 200: the disease is already collecting (or done).
@@ -33,6 +37,7 @@ export function Landing() {
         ? { tone: 'info', text: e.detail }
         : { tone: 'error', text: `The collection could not start (${errorText(e)}).` })
     } finally {
+      busy.current = false
       setStarting(null)
     }
   }
