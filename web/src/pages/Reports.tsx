@@ -99,7 +99,6 @@ export function Reports() {
         </p>
       </div>
       <RunOverview />
-      {!path && !run.loading && <Notice className="mt-4">Choose a run in the sidebar to see its reports.</Notice>}
       {loading && <Notice className="mt-4">Loading the reports…</Notice>}
       {error && <Notice tone="error" className="mt-4">The reports could not be loaded ({error}).</Notice>}
       {data && data.length === 0 && (

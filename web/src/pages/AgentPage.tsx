@@ -70,7 +70,7 @@ export function AgentPage() {
   if (!known) {
     return (
       <article>
-        <PageHeader eyebrow="1 · COLLECT" title="Unknown agent" />
+        <PageHeader eyebrow="COLLECTED DATA" title="Unknown agent" />
         <Notice>There is no collection agent called “{agent}”. Choose one in the sidebar.</Notice>
       </article>
     )
@@ -79,7 +79,7 @@ export function AgentPage() {
   const info = INFO[agent]
   return (
     <article>
-      <PageHeader eyebrow="1 · COLLECT" title={info.title} />
+      <PageHeader eyebrow="COLLECTED DATA" title={info.title} />
       <section aria-labelledby="what" className="max-w-[44rem]">
         <h2 id="what" className="mb-1 text-[0.7rem] font-medium tracking-[0.08em] text-ink-muted uppercase">
           What this agent does

@@ -29,15 +29,15 @@ export function runProblem(run: RunState, agent?: AgentName): RunProblem | null 
     if (loading) return { tone: 'info', text: 'Loading the runs…' }
     if (error) return { tone: 'info', text: 'There is nothing to show until the runs can be loaded.' }
     if (diseaseId === null || runs.length === 0) {
-      return { tone: 'info', text: 'No collection run exists yet. Start one from Home.' }
+      return { tone: 'info', text: 'No collection run exists yet. Search for a disease on the first page to start one.' }
     }
     if (!runs.some((r) => r.disease_id === diseaseId)) {
-      return { tone: 'info', text: `There is no run for ${diseaseId}. Choose a run in the sidebar.` }
+      return { tone: 'info', text: `There is no run for ${diseaseId}. Search for it on the first page.` }
     }
     if (version === null) {
-      return { tone: 'info', text: `${diseaseId} has no finished version yet. Choose another run in the sidebar.` }
+      return { tone: 'info', text: `${diseaseId} has no finished version yet. Choose another version in the sidebar.` }
     }
-    return { tone: 'info', text: `There is no version v${version} of ${diseaseId}. Choose a run in the sidebar.` }
+    return { tone: 'info', text: `There is no version v${version} of ${diseaseId}. Choose another version in the sidebar.` }
   }
   const name = `${meta.disease_name} v${meta.version}`
   if (meta.status === 'failed') {
