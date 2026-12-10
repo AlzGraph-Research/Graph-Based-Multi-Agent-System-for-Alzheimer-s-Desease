@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunSummary, VersionMeta } from '@/api/types'
 import { RunProvider, useRun } from './run'
@@ -66,6 +66,60 @@ describe('RunProvider', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([...RUNS, odd]))))
     renderAt('/disease/Orphanet%20123%2Fx/reports')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(`${id}|1|Odd`))
+  })
+})
+
+function SetRunProbe({ args }: { args: Parameters<ReturnType<typeof useRun>['setRun']> }) {
+  const { setRun } = useRun()
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <button type="button" onClick={() => setRun(...args)}>go</button>
+      <button type="button" onClick={() => void navigate(-1)}>back</button>
+      <output data-testid="where">{pathname + search}</output>
+    </>
+  )
+}
+
+describe('RunProvider setRun', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(RUNS))))
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  function renderSetRun(url: string, args: Parameters<ReturnType<typeof useRun>['setRun']>) {
+    const router = { initialEntries: ['/start', url], initialIndex: 1 }
+    render(
+      <MemoryRouter {...router}>
+        <RunProvider><SetRunProbe args={args} /></RunProvider>
+      </MemoryRouter>,
+    )
+  }
+
+  it('changes only ?v= for the same disease', async () => {
+    renderSetRun('/disease/D1/graph?v=1&x=y', ['D1', 2])
+    screen.getByText('go').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D1/graph?v=2&x=y'))
+    screen.getByText('back').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D1/graph?v=1&x=y'))
+  })
+
+  it('replaces the history entry for the same disease when asked', async () => {
+    renderSetRun('/disease/D1/graph?v=1', ['D1', 2, { replace: true }])
+    screen.getByText('go').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D1/graph?v=2'))
+    screen.getByText('back').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/start'))
+  })
+
+  it('opens the reports of another disease with its version', async () => {
+    renderSetRun('/disease/D1/graph?v=1', ['D2', 1])
+    screen.getByText('go').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D2/reports?v=1'))
   })
 })
 
