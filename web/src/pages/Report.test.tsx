@@ -18,6 +18,9 @@ function doc(id: string, title: string): DiscoveryDoc {
   }
 }
 
+const noRun = { runs: [], diseaseId: 'MONDO_0004975', version: 1, meta: null, loading: false,
+                error: null, setRun: () => {}, refresh: async () => {}, live: null } as RunState
+
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
@@ -30,10 +33,12 @@ describe('Report', () => {
       ? Promise.resolve(new Response(JSON.stringify(doc('aaa', 'Report A'))))
       : new Promise<Response>((r) => { releaseB = r })))
     render(
-      <MemoryRouter initialEntries={['/reports/aaa']}>
-        <Link to="/reports/bbb">next</Link>
-        <Routes><Route path="/reports/:discoveryId" element={<Report />} /></Routes>
-      </MemoryRouter>,
+      <RunContext.Provider value={noRun}>
+        <MemoryRouter initialEntries={['/disease/MONDO_0004975/reports/aaa']}>
+          <Link to="/disease/MONDO_0004975/reports/bbb">next</Link>
+          <Routes><Route path="/disease/:diseaseId/reports/:discoveryId" element={<Report />} /></Routes>
+        </MemoryRouter>
+      </RunContext.Provider>,
     )
     expect(await screen.findByRole('heading', { name: 'Report A' })).toBeTruthy()
     fireEvent.click(screen.getByText('next'))
@@ -48,9 +53,11 @@ describe('Report', () => {
     vi.stubGlobal('print', print)
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(doc('aaa', 'Report A'))))))
     render(
-      <MemoryRouter initialEntries={['/reports/aaa']}>
-        <Routes><Route path="/reports/:discoveryId" element={<Report />} /></Routes>
-      </MemoryRouter>,
+      <RunContext.Provider value={noRun}>
+        <MemoryRouter initialEntries={['/disease/MONDO_0004975/reports/aaa']}>
+          <Routes><Route path="/disease/:diseaseId/reports/:discoveryId" element={<Report />} /></Routes>
+        </MemoryRouter>
+      </RunContext.Provider>,
     )
     fireEvent.click(await screen.findByRole('button', { name: 'Download PDF' }))
     expect(print).toHaveBeenCalledOnce()
@@ -64,8 +71,8 @@ describe('Report', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(parkinson)))))
     render(
       <RunContext.Provider value={state}>
-        <MemoryRouter initialEntries={['/reports/aaa']}>
-          <Routes><Route path="/reports/:discoveryId" element={<Report />} /></Routes>
+        <MemoryRouter initialEntries={['/disease/MONDO_0004975/reports/aaa']}>
+          <Routes><Route path="/disease/:diseaseId/reports/:discoveryId" element={<Report />} /></Routes>
         </MemoryRouter>
       </RunContext.Provider>,
     )
@@ -80,8 +87,8 @@ describe('Report', () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(doc('aaa', 'Report A'))))))
     render(
       <RunContext.Provider value={state}>
-        <MemoryRouter initialEntries={['/reports/aaa']}>
-          <Routes><Route path="/reports/:discoveryId" element={<Report />} /></Routes>
+        <MemoryRouter initialEntries={['/disease/MONDO_0004975/reports/aaa']}>
+          <Routes><Route path="/disease/:diseaseId/reports/:discoveryId" element={<Report />} /></Routes>
         </MemoryRouter>
       </RunContext.Provider>,
     )

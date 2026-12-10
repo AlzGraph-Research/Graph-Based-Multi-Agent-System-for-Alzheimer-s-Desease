@@ -55,11 +55,11 @@ function Where() {
 
 function renderDiscover() {
   return render(
-    <MemoryRouter initialEntries={['/discover?d=MONDO_0004975&v=1']}>
+    <MemoryRouter initialEntries={['/disease/MONDO_0004975/discover?v=1']}>
       <RunContext.Provider value={run}>
         <Routes>
-          <Route path="/discover" element={<Discover />} />
-          <Route path="/reports/:id" element={<p>report page</p>} />
+          <Route path="/disease/:diseaseId/discover" element={<Discover />} />
+          <Route path="/disease/:diseaseId/reports/:id" element={<p>report page</p>} />
         </Routes>
         <Where />
       </RunContext.Provider>
@@ -101,7 +101,7 @@ describe('Discover', () => {
     await toFocusStep()
     fireEvent.click(screen.getByRole('button', { name: /Run agents/ }))
     expect(await screen.findByText("Today's discovery limit is reached.")).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/discover?d=MONDO_0004975&v=1')
+    expect(screen.getByTestId('where').textContent).toBe('/disease/MONDO_0004975/discover?v=1')
     expect(screen.getByText(/STEP 2 OF 3/)).toBeTruthy()
   })
 
@@ -154,7 +154,7 @@ describe('Discover', () => {
     expect(screen.getByText(/10 candidates/)).toBeTruthy()
     act(() => es.emit('finished', { seq: 3, type: 'finished', status: 'done', error: null }))
     expect(await screen.findByText('report page')).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/reports/abc?d=MONDO_0004975&v=1')
+    expect(screen.getByTestId('where').textContent).toBe('/disease/MONDO_0004975/reports/abc?v=1')
   })
 })
 
@@ -196,9 +196,9 @@ describe('Discover step 1: any disease', () => {
 
   function renderLive() {
     return render(
-      <MemoryRouter initialEntries={['/discover']}>
+      <MemoryRouter initialEntries={['/disease/MONDO_0004975/discover']}>
         <RunProvider>
-          <Routes><Route path="/discover" element={<Discover />} /></Routes>
+          <Routes><Route path="/disease/:diseaseId/discover" element={<Discover />} /></Routes>
           <Where />
         </RunProvider>
       </MemoryRouter>,
@@ -216,7 +216,7 @@ describe('Discover step 1: any disease', () => {
     await screen.findByText(/Next with Alzheimer disease/)
     await searchAndPick('Parkinson disease')
     expect(await screen.findByText(/STEP 2 OF 3/)).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/discover?d=MONDO_0005180&v=1')
+    expect(screen.getByTestId('where').textContent).toBe('/disease/MONDO_0005180/discover?v=1')
   })
 
   it('starts a new disease and follows its agents until it is done', async () => {
@@ -229,7 +229,7 @@ describe('Discover step 1: any disease', () => {
     await searchAndPick('asthma')
     expect(await screen.findByText(/Collecting/)).toBeTruthy()
     expect(posted).toEqual({ disease_id: 'MONDO_0004979', disease_name: 'asthma' })
-    expect(screen.getByTestId('where').textContent).toBe('/discover?d=MONDO_0004979&v=1')
+    expect(screen.getByTestId('where').textContent).toBe('/disease/MONDO_0004979/discover?v=1')
     expect(screen.getByText(/Usually 5–25 minutes/)).toBeTruthy()
     // the stream opens once the refreshed run list names the new version: wait for it
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))

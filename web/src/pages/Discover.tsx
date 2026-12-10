@@ -11,6 +11,7 @@ import { ProgressTimeline } from '@/components/ProgressTimeline'
 import { RunProgress } from '@/components/RunProgress'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useDiseaseLink } from '@/state/links'
 import { useRun } from '@/state/run'
 import { runProblem } from '@/state/runStatus'
 
@@ -314,7 +315,7 @@ function FocusStep({ focus, setFocus, onBack, onStarted }: {
 
 function RunStep({ id }: { id: string }) {
   const navigate = useNavigate()
-  const { search } = useLocation()
+  const link = useDiseaseLink()
   const { events, done, error } = useEventStream<DiscoveryEvent>(
     apiUrl(`/discoveries/${encodeURIComponent(id)}/events`))
   const data = events.map((e) => e.data)
@@ -322,15 +323,15 @@ function RunStep({ id }: { id: string }) {
   const ok = done && finished?.status === 'done'
 
   useEffect(() => {
-    if (ok) navigate({ pathname: `/reports/${id}`, search })
-  }, [ok, id, search, navigate])
+    if (ok) void navigate(link(`reports/${encodeURIComponent(id)}`))
+  }, [ok, id, link, navigate])
 
   return (
     <>
       <p className="mb-4 max-w-[44rem] text-[0.88rem] text-ink-muted">
         This takes about 1–2 minutes. You can stay here and the report opens when it is ready, or
         leave: it will appear under{' '}
-        <Link to={{ pathname: '/reports', search }} className="text-primary underline-offset-2 hover:underline">Reports</Link>.
+        <Link to={link('reports')} className="text-primary underline-offset-2 hover:underline">Reports</Link>.
       </p>
       <ProgressTimeline events={data} />
       {error && !done && <Notice tone="error" className="mt-4">{error} The discovery keeps running; open it later from Reports.</Notice>}

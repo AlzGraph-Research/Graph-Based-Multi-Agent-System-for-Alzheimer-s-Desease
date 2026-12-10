@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useLocation, useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { apiUrl } from '@/api/client'
 import type { DiscoveryDoc, DiscoveryEvent, ReportDoc } from '@/api/types'
 import { useEventStream } from '@/api/sse'
@@ -11,6 +11,7 @@ import { Blocks } from '@/components/report/Blocks'
 import { sectionAnchor } from '@/components/report/anchors'
 import { Toc } from '@/components/report/Toc'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
+import { useDiseaseLink } from '@/state/links'
 import { RunContext } from '@/state/run'
 
 /** One explained report of a discovery, in the journal style with a sticky contents column. */
@@ -36,7 +37,7 @@ function useSelectReportRun(diseaseId: string | undefined, version: number | und
 }
 
 function ReportFor({ discoveryId }: { discoveryId: string }) {
-  const { search } = useLocation()
+  const link = useDiseaseLink()
   const [reload, setReload] = useState(0)
   const path = `/discoveries/${encodeURIComponent(discoveryId)}${reload ? `?r=${reload}` : ''}`
   const { data, error, loading } = useApi<DiscoveryDoc>(path, { keep: true })
@@ -44,7 +45,7 @@ function ReportFor({ discoveryId }: { discoveryId: string }) {
   useSelectReportRun(data?.disease_id, data?.version)
 
   const back = (
-    <Link to={{ pathname: '/reports', search }} className="text-[0.8rem] text-primary underline-offset-2 hover:underline">
+    <Link to={link('reports')} className="text-[0.8rem] text-primary underline-offset-2 hover:underline">
       ← All reports
     </Link>
   )

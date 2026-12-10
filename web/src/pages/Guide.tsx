@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import { AGENTS, type AgentName, type SettingsSchema } from '@/api/types'
 import { useApi } from '@/api/useApi'
 import { JournalTable, type Column } from '@/components/JournalTable'
@@ -55,10 +55,9 @@ function Section({ id, title, children }: { id: string; title: string; children:
 
 /** A user guide: the two ways in (new disease, collected disease), fetch-more, versions and results. */
 export function Guide() {
-  const { search } = useLocation()
   const { data: schema, error } = useApi<SettingsSchema>('/settings/schema')
   const to = (pathname: string, label: string) => (
-    <Link to={{ pathname, search }} className="text-primary underline-offset-2 hover:underline">{label}</Link>
+    <Link to={pathname} className="text-primary underline-offset-2 hover:underline">{label}</Link>
   )
 
   const settingRows: SettingRow[] = schema

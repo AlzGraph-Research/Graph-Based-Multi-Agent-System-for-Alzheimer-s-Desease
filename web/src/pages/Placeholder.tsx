@@ -11,7 +11,7 @@ export function Placeholder({ title, eyebrow }: { title?: string; eyebrow?: stri
 
   return (
     <article>
-      <PageHeader eyebrow={eyebrow ?? entry?.group ?? 'ALZGRAPH'} title={heading} />
+      <PageHeader eyebrow={eyebrow ?? (entry?.group || 'ALZGRAPH')} title={heading} />
       <p className="prose-serif text-ink-muted">
         {discoveryId ? <>Discovery <code className="font-sans text-sm">{discoveryId}</code>. </> : null}
         This page is being built.

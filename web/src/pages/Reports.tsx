@@ -1,10 +1,11 @@
-import { Link, useLocation } from 'react-router'
+import { Link } from 'react-router'
 import type { DiscoveryStatus, DiscoverySummary, Focus } from '@/api/types'
 import { useApi } from '@/api/useApi'
 import { JournalTable, type Column } from '@/components/JournalTable'
 import { Notice } from '@/components/Notice'
 import { PageHeader } from '@/components/PageHeader'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
+import { useDiseaseLink } from '@/state/links'
 import { useRun } from '@/state/run'
 
 const STATUS_WORD: Record<DiscoveryStatus, string> = {
@@ -24,7 +25,7 @@ function focusSummary(f: Focus): string {
 /** Every discovery of the selected disease, newest first. */
 export function Reports() {
   const run = useRun()
-  const { search } = useLocation()
+  const link = useDiseaseLink()
   const path = run.diseaseId ? `/discoveries?disease_id=${encodeURIComponent(run.diseaseId)}` : null
   const { data, error, loading } = useApi<DiscoverySummary[]>(path)
   const defaultVersion = run.runs.find((r) => r.disease_id === run.diseaseId)?.default_version ?? null
@@ -36,7 +37,7 @@ export function Reports() {
       <span className="whitespace-nowrap">{d.created_at.slice(0, 16).replace('T', ' ')}</span>) },
     { key: 'report', label: 'Report', render: (d) => (
       <>
-        <Link to={{ pathname: `/reports/${d.id}`, search }} className="font-medium text-primary underline-offset-2 hover:underline">
+        <Link to={link(`reports/${encodeURIComponent(d.id)}`)} className="font-medium text-primary underline-offset-2 hover:underline">
           {d.status === 'done' ? 'Candidate mechanisms' : d.status === 'failed' ? 'Failed discovery' : 'Discovery in progress'}
         </Link>
         {d.id === defaultId && (
@@ -74,7 +75,7 @@ export function Reports() {
             candidates) and the agents rank genes, write cited hypotheses and assemble the report in
             about 1–2 minutes.
           </p>
-          <Link to={{ pathname: '/discover', search }}
+          <Link to={link('discover')}
                 className="mt-3 inline-flex h-9 items-center rounded-sm bg-primary px-4 font-medium text-primary-foreground hover:opacity-90">
             Start a discovery →
           </Link>

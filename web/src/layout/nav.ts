@@ -1,43 +1,45 @@
 import type { AgentName } from '@/api/types'
 
 export interface NavItem {
-  to: string
+  /** path below `/disease/<id>/` */
+  sub: string
   label: string
   agent?: AgentName // collection pages show the agent's status glyph
 }
 
 export interface NavGroup {
+  /** heading above the items; empty for the ungrouped first entry */
   title: string
   items: NavItem[]
 }
 
-/** The research workflow, in order: the sidebar's four groups. */
+/** The disease workspace's sidebar entries, in order. */
 export const NAV: NavGroup[] = [
+  { title: '', items: [{ sub: 'reports', label: 'Reports' }] },
   {
-    title: '1 · COLLECT',
+    title: 'COLLECTED DATA',
     items: [
-      { to: '/collect/opentargets', label: 'Open Targets', agent: 'opentargets' },
-      { to: '/collect/string', label: 'STRING', agent: 'string' },
-      { to: '/collect/pathways', label: 'Pathways (Reactome + KEGG)', agent: 'pathways' },
-      { to: '/collect/pubmed', label: 'PubMed', agent: 'pubmed' },
+      { sub: 'data/opentargets', label: 'Open Targets', agent: 'opentargets' },
+      { sub: 'data/string', label: 'STRING', agent: 'string' },
+      { sub: 'data/pathways', label: 'Pathways (Reactome + KEGG)', agent: 'pathways' },
+      { sub: 'data/pubmed', label: 'PubMed', agent: 'pubmed' },
     ],
   },
-  { title: '2 · GRAPH', items: [{ to: '/graph', label: 'Knowledge graph' }] },
-  { title: '3 · DISCOVER', items: [{ to: '/discover', label: 'New pathways' }] },
   {
-    title: '4 · RESULTS',
+    title: 'EXPLORE',
     items: [
-      { to: '/reports', label: 'Reports & evaluation' },
-      { to: '/ask', label: 'Ask the agents' },
+      { sub: 'graph', label: 'Knowledge graph' },
+      { sub: 'ask', label: 'Ask the agents' },
     ],
   },
 ]
 
-/** The group and label of a path, for page headings. */
+/** The group and label of a path (`/disease/<id>/<sub>`), for page headings. */
 export function navEntry(path: string): { group: string; label: string } | null {
+  const sub = path.replace(/^\/disease\/[^/]+\//, '')
   for (const g of NAV) {
     for (const i of g.items) {
-      if (path === i.to || path.startsWith(i.to + '/')) return { group: g.title, label: i.label }
+      if (sub === i.sub || sub.startsWith(i.sub + '/')) return { group: g.title, label: i.label }
     }
   }
   return null
