@@ -1,4 +1,4 @@
-import { Navigate, Outlet, type RouteObject } from 'react-router'
+import { Outlet, type RouteObject } from 'react-router'
 import { DiseaseShell } from '@/layout/DiseaseShell'
 import { PublicShell } from '@/layout/PublicShell'
 import { Discover } from '@/pages/Discover'
@@ -7,6 +7,7 @@ import { Landing } from '@/pages/Landing'
 import { LazyAgentPage, LazyAsk, LazyGraphPage, LazyReport } from '@/pages/lazy'
 import { Placeholder } from '@/pages/Placeholder'
 import { Reports } from '@/pages/Reports'
+import { DiseaseIndex } from '@/routes/DiseaseIndex'
 import { LegacyRedirect, LegacyReportRedirect } from '@/routes/legacy'
 import { RunProvider } from '@/state/run'
 
@@ -35,7 +36,7 @@ export const routes: RouteObject[] = [
         path: 'disease/:diseaseId',
         element: <DiseaseShell />,
         children: [
-          { index: true, element: <Navigate to="reports" replace /> },
+          { index: true, element: <DiseaseIndex /> },
           { path: 'discover', element: <Discover /> },
           { path: 'reports', element: <Reports /> },
           { path: 'reports/:discoveryId', element: <LazyReport /> },

@@ -1,4 +1,5 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, renderHook, screen } from '@testing-library/react'
+import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 import { RunContext, type RunState } from './run'
@@ -38,5 +39,17 @@ describe('useDiseaseLink', () => {
   it('has no search without ?v= and encodes the id', () => {
     expect(renderAt('/disease/x', 'Orphanet 123/x'))
       .toEqual({ pathname: '/disease/Orphanet%20123%2Fx/graph', search: '' })
+  })
+
+  it('returns the same function across re-renders while disease and ?v= are unchanged', () => {
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <MemoryRouter initialEntries={['/disease/D1/reports?v=2']}>
+        <RunContext.Provider value={state('D1')}>{children}</RunContext.Provider>
+      </MemoryRouter>
+    )
+    const { result, rerender } = renderHook(() => useDiseaseLink(), { wrapper })
+    const first = result.current
+    rerender()
+    expect(result.current).toBe(first)
   })
 })
