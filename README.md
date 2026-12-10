@@ -23,10 +23,9 @@ already collected, fetch more data when it is not enough, read the data versions
 results. You need only a web browser.
 
 The first page is a public landing page: search for a disease to discover new pathways, or open
-one of the **Diseases studied** cards. (The screenshot below is of the earlier Home page and
-will be replaced.)
+one of the **Diseases studied** cards.
 
-![Earlier Home page of AlzGraph](docs/images/home.png)
+![The AlzGraph landing page: a disease search and the diseases studied](docs/images/home.png)
 
 ---
 
