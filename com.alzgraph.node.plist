@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS LaunchAgent: cp com.alzgraph.node.plist ~/Library/LaunchAgents/ ; edit the
+     paths and values below; launchctl load ~/Library/LaunchAgents/com.alzgraph.node.plist -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.alzgraph.node</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOU/.venvs/alzgraph/bin/python</string>
+    <string>-m</string><string>alzgraph.cluster</string><string>node</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>CLUSTER_ORCHESTRATOR</key><string>http://alzgraph-cloud:8700</string>
+    <key>CLUSTER_TOKEN</key><string>PASTE-THE-CLUSTER-TOKEN</string>
+    <key>CLUSTER_SLEEP</key><string>23:30-07:00</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ProcessType</key><string>Background</string>
+  <key>LowPriorityIO</key><true/>
+  <key>Nice</key><integer>19</integer>
+</dict>
+</plist>

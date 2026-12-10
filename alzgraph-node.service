@@ -1,0 +1,21 @@
+# systemd USER unit for a Linux laptop: runs the node agent in your desktop session (so it
+# can read keyboard/mouse idle time).
+#   mkdir -p ~/.config/systemd/user && cp alzgraph-node.service ~/.config/systemd/user/
+#   cp node.env.example ~/.config/alzgraph-node.env   # then edit it
+#   systemctl --user import-environment DISPLAY WAYLAND_DISPLAY   # for xprintidle
+#   systemctl --user daemon-reload && systemctl --user enable --now alzgraph-node
+[Unit]
+Description=AlzGraph cluster node agent (lends this laptop while you sleep)
+After=network-online.target
+
+[Service]
+EnvironmentFile=%h/.config/alzgraph-node.env
+ExecStart=%h/.venvs/alzgraph/bin/python -m alzgraph.cluster node
+Restart=on-failure
+RestartSec=30
+# be a polite guest: lowest CPU and IO priority
+Nice=19
+IOSchedulingClass=idle
+
+[Install]
+WantedBy=default.target
