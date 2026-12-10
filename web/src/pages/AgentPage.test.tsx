@@ -55,7 +55,7 @@ function renderAt(path: string, run: RunState = state()) {
     <MemoryRouter initialEntries={[path]}>
       <RunContext.Provider value={run}>
         <Routes>
-          <Route path="/collect/:agent" element={<AgentPage />} />
+          <Route path="/disease/:diseaseId/data/:agent" element={<AgentPage />} />
         </Routes>
       </RunContext.Provider>
     </MemoryRouter>,
@@ -75,7 +75,7 @@ describe('AgentPage', () => {
   })
 
   it('renders the STRING summary labels, the table and a graph container', async () => {
-    renderAt('/collect/string')
+    renderAt('/disease/MONDO_0004975/data/string')
     for (const label of ['Nodes', 'Edges', 'Seeds mapped', 'Partners']) {
       expect(await screen.findByText(label)).toBeTruthy()
     }
@@ -93,18 +93,18 @@ describe('AgentPage', () => {
     fetchMock.mockImplementation(async (url: string) => String(url).endsWith('/settings/schema')
       ? new Response(JSON.stringify(SCHEMA))
       : new Response(JSON.stringify({ detail: 'version is running' }), { status: 409 }))
-    renderAt('/collect/string')
+    renderAt('/disease/MONDO_0004975/data/string')
     expect((await screen.findByRole('alert')).textContent).toContain('version is running')
   })
 
   it('explains an unknown version instead of fetching', () => {
-    renderAt('/collect/string', state({ meta: null, version: 7 }))
+    renderAt('/disease/MONDO_0004975/data/string', state({ meta: null, version: 7 }))
     expect(screen.getByText(/v7/)).toBeTruthy()
     expect(dataCalls(fetchMock)).toEqual([])
   })
 
   it('explains a version that is still collecting', () => {
-    renderAt('/collect/string', state({ meta: { ...meta, status: 'running',
+    renderAt('/disease/MONDO_0004975/data/string', state({ meta: { ...meta, status: 'running',
                                                  agents: { string: 'running' } } }))
     expect(screen.getByText(/still collecting/)).toBeTruthy()
     expect(dataCalls(fetchMock)).toEqual([])

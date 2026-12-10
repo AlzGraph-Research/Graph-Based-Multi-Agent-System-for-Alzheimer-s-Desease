@@ -1,5 +1,5 @@
 import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RunSummary, VersionMeta } from '@/api/types'
 import { RunProvider, useRun } from './run'
@@ -39,19 +39,97 @@ describe('RunProvider', () => {
     vi.unstubAllGlobals()
   })
 
-  it("defaults to the first run's default version", async () => {
+  it('selects nothing outside a disease', async () => {
     renderAt('/')
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|2|Disease one'))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('null|null|-'))
   })
 
-  it('reads the selection from ?d=&v=', async () => {
-    renderAt('/graph?d=D2&v=1')
+  it('reads the disease from the path and ?v=', async () => {
+    renderAt('/disease/D2/graph?v=1')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D2|1|Disease two'))
   })
 
-  it('uses the default version when only ?d= is given', async () => {
-    renderAt('/graph?d=D1')
+  it('uses the default version without ?v=', async () => {
+    renderAt('/disease/D1/graph')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|2|Disease one'))
+  })
+
+  it('falls back to the latest version when none is finished', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([
+      { disease_id: 'D3', disease_name: 'Disease three', default_version: null,
+        versions: [{ ...version(1, 'running'), disease_id: 'D3', disease_name: 'Disease three' }] },
+    ]))))
+    vi.stubGlobal('EventSource', class { addEventListener() {} close() {} onerror = null })
+    renderAt('/disease/D3/discover')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D3|1|Disease three'))
+  })
+
+  it('keeps an unknown ?v= with no meta', async () => {
+    renderAt('/disease/D1/graph?v=9')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|9|-'))
+  })
+
+  it('decodes an encoded disease id', async () => {
+    const id = 'Orphanet 123/x'
+    const odd = { ...RUNS[1], disease_id: id, disease_name: 'Odd',
+                  versions: [{ ...version(1), disease_id: id, disease_name: 'Odd' }] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([...RUNS, odd]))))
+    renderAt('/disease/Orphanet%20123%2Fx/reports')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(`${id}|1|Odd`))
+  })
+})
+
+function SetRunProbe({ args }: { args: Parameters<ReturnType<typeof useRun>['setRun']> }) {
+  const { setRun } = useRun()
+  const { pathname, search } = useLocation()
+  const navigate = useNavigate()
+  return (
+    <>
+      <button type="button" onClick={() => setRun(...args)}>go</button>
+      <button type="button" onClick={() => void navigate(-1)}>back</button>
+      <output data-testid="where">{pathname + search}</output>
+    </>
+  )
+}
+
+describe('RunProvider setRun', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(RUNS))))
+  })
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  function renderSetRun(url: string, args: Parameters<ReturnType<typeof useRun>['setRun']>) {
+    const router = { initialEntries: ['/start', url], initialIndex: 1 }
+    render(
+      <MemoryRouter {...router}>
+        <RunProvider><SetRunProbe args={args} /></RunProvider>
+      </MemoryRouter>,
+    )
+  }
+
+  it('changes only ?v= for the same disease', async () => {
+    renderSetRun('/disease/D1/graph?v=1&x=y', ['D1', 2])
+    screen.getByText('go').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D1/graph?v=2&x=y'))
+    screen.getByText('back').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D1/graph?v=1&x=y'))
+  })
+
+  it('replaces the history entry for the same disease when asked', async () => {
+    renderSetRun('/disease/D1/graph?v=1', ['D1', 2, { replace: true }])
+    screen.getByText('go').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D1/graph?v=2'))
+    screen.getByText('back').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/start'))
+  })
+
+  it('opens the reports of another disease with its version', async () => {
+    renderSetRun('/disease/D1/graph?v=1', ['D2', 1])
+    screen.getByText('go').click()
+    await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('/disease/D2/reports?v=1'))
   })
 })
 
@@ -100,7 +178,7 @@ describe('RunProvider live run', () => {
 
   it('follows the selected collecting version with one stream and reloads the runs when it ends', async () => {
     render(
-      <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+      <MemoryRouter initialEntries={['/disease/D1/reports?v=1']}>
         <RunProvider><LiveProbe /></RunProvider>
       </MemoryRouter>,
     )
@@ -123,7 +201,7 @@ describe('RunProvider live run', () => {
     runs = [{ disease_id: 'D1', disease_name: 'Disease one', default_version: null,
               versions: [{ ...version(1, 'failed'), trigger: 'user' }] }]
     render(
-      <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+      <MemoryRouter initialEntries={['/disease/D1/reports?v=1']}>
         <RunProvider><LiveProbe /></RunProvider>
       </MemoryRouter>,
     )
@@ -142,7 +220,7 @@ describe('RunProvider live run', () => {
       runs = [{ disease_id: 'D1', disease_name: 'Disease one', default_version: 1,
                 versions: [version(1), { ...version(2, 'running'), trigger: 'auto', parent: 1 }] }]
       render(
-        <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+        <MemoryRouter initialEntries={['/disease/D1/reports?v=1']}>
           <RunProvider><LiveProbe /></RunProvider>
         </MemoryRouter>,
       )

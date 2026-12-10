@@ -1,8 +1,10 @@
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
-import { MemoryRouter } from 'react-router'
+import { useEffect } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { VersionMeta } from '@/api/types'
-import { RunContext, type RunState } from '@/state/run'
+import { RunContext, RunProvider, type RunState } from '@/state/run'
+import { DiseaseShell } from './DiseaseShell'
 import { Sidebar } from './Sidebar'
 
 const meta: VersionMeta = {
@@ -38,7 +40,7 @@ const state: RunState = {
 
 function renderSidebar(value: RunState = state) {
   return render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={['/disease/EFO_0000249/reports?v=2']}>
       <RunContext.Provider value={value}>
         <Sidebar />
       </RunContext.Provider>
@@ -49,21 +51,38 @@ function renderSidebar(value: RunState = state) {
 describe('Sidebar', () => {
   afterEach(cleanup)
 
-  it('links to the user guide above the disease selector', () => {
+  it('heads the sidebar with the disease and links back to all diseases', () => {
     renderSidebar()
-    const link = screen.getByRole('link', { name: /How to use/ })
-    expect(link.getAttribute('href')).toBe('/guide')
+    expect(screen.getByRole('link', { name: /All diseases/ }).getAttribute('href')).toBe('/')
+    expect(screen.getByText('DISEASE')).toBeTruthy()
+    expect(screen.getByText('Alzheimer disease')).toBeTruthy()
+    expect(screen.getByText('EFO_0000249')).toBeTruthy()
+    expect(screen.queryByRole('combobox')).toBeNull()
   })
 
-  it('renders the four workflow groups and the pathways label', () => {
+  it('has a primary link to a new discovery and a link to the guide', () => {
     renderSidebar()
-    for (const g of ['1 · COLLECT', '2 · GRAPH', '3 · DISCOVER', '4 · RESULTS']) {
-      expect(screen.getByText(g)).toBeTruthy()
-    }
+    const run = screen.getByRole('link', { name: 'Run a new discovery' })
+    expect(run.getAttribute('href')).toBe('/disease/EFO_0000249/discover?v=2')
+    expect(screen.getByRole('link', { name: /About & how to use/ }).getAttribute('href')).toBe('/guide')
+  })
+
+  it('renders the groups and labels with links scoped to the disease', () => {
+    renderSidebar()
+    expect(screen.getByText('COLLECTED DATA')).toBeTruthy()
+    expect(screen.getByText('EXPLORE')).toBeTruthy()
     expect(screen.getByText('Pathways (Reactome + KEGG)')).toBeTruthy()
-    for (const label of ['Open Targets', 'STRING', 'PubMed', 'Knowledge graph', 'New pathways',
-                         'Reports & evaluation', 'Ask the agents']) {
-      expect(screen.getByText(label)).toBeTruthy()
+    const hrefs: Record<string, string> = {
+      Reports: '/disease/EFO_0000249/reports?v=2',
+      'Open Targets': '/disease/EFO_0000249/data/opentargets?v=2',
+      STRING: '/disease/EFO_0000249/data/string?v=2',
+      Pathways: '/disease/EFO_0000249/data/pathways?v=2',
+      PubMed: '/disease/EFO_0000249/data/pubmed?v=2',
+      'Knowledge graph': '/disease/EFO_0000249/graph?v=2',
+      'Ask the agents': '/disease/EFO_0000249/ask?v=2',
+    }
+    for (const [name, href] of Object.entries(hrefs)) {
+      expect(screen.getByRole('link', { name: new RegExp(`^${name}`) }).getAttribute('href')).toBe(href)
     }
   })
 
@@ -104,5 +123,50 @@ describe('Sidebar', () => {
     expect(items[2].textContent).toContain('Bundled snapshot')
     fireEvent.click(items[0])
     expect(setRun).toHaveBeenCalledWith(meta.disease_id, 3)
+  })
+})
+
+describe('DiseaseShell', () => {
+  afterEach(() => {
+    cleanup()
+    vi.unstubAllGlobals()
+  })
+
+  function renderShell(url: string) {
+    const fetchMock = vi.fn(async (u: string) => String(u).endsWith('/runs')
+      ? new Response(JSON.stringify(state.runs))
+      : new Response('{}', { status: 404 }))
+    vi.stubGlobal('fetch', fetchMock)
+    function Page() {
+      useEffect(() => { void fetch('/api/per-run-call') }, [])
+      return <p>the page</p>
+    }
+    render(
+      <MemoryRouter initialEntries={[url]}>
+        <RunProvider>
+          <Routes>
+            <Route path="/disease/:diseaseId/*" element={<DiseaseShell />}>
+              <Route path="reports" element={<Page />} />
+            </Route>
+            <Route path="/" element={<p>landing</p>} />
+          </Routes>
+        </RunProvider>
+      </MemoryRouter>,
+    )
+    return fetchMock
+  }
+
+  it('shows a notice instead of the page for a disease that was not studied', async () => {
+    const fetchMock = renderShell('/disease/NOPE/reports')
+    expect(await screen.findByText('This disease has not been studied yet.')).toBeTruthy()
+    expect(screen.queryByText('the page')).toBeNull()
+    expect(screen.getByRole('link', { name: /Search for it/ }).getAttribute('href')).toBe('/')
+    expect(fetchMock.mock.calls.map(([u]) => String(u))).toEqual(['/api/runs'])
+  })
+
+  it('renders the page for a studied disease', async () => {
+    renderShell('/disease/EFO_0000249/reports')
+    expect(await screen.findByText('the page')).toBeTruthy()
+    expect(screen.queryByText(/not been studied/)).toBeNull()
   })
 })

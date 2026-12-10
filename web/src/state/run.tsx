@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react'
-import { useSearchParams } from 'react-router'
+import { useMatch, useNavigate, useSearchParams } from 'react-router'
 import { api, apiUrl } from '@/api/client'
 import { COLLECT_EVENTS, useEventStream } from '@/api/sse'
+import { diseasePath } from '@/lib/paths'
 import type { AgentName, CollectEvent, RunStatus, RunSummary, VersionMeta } from '@/api/types'
 
 const POLL_MS = 3000
@@ -55,19 +56,23 @@ function liveRun(meta: VersionMeta, events: CollectEvent[], done: boolean,
 // oxlint-disable-next-line react/only-export-components -- context is part of this module's API
 export const RunContext = createContext<RunState | null>(null)
 
-/** The selected disease/version lives in the URL (`?d=<id>&v=<n>`); the default is the
- *  first run's default version. */
+/** The selected disease lives in the URL path (`/disease/<id>/...`), the version in `?v=<n>`;
+ *  without `?v=` it is the disease's default version. Outside `/disease/*` nothing is selected. */
 function select(runs: RunSummary[], d: string | null, v: string | null) {
+  if (d === null) return { diseaseId: null, version: null, meta: null }
   const asked = v && Number.isInteger(Number(v)) ? Number(v) : null
-  const run = runs.find((r) => r.disease_id === d) ?? (d ? undefined : runs[0])
+  const run = runs.find((r) => r.disease_id === d)
   if (!run) return { diseaseId: d, version: asked, meta: null }
-  const n = d && asked !== null ? asked : run.default_version
+  // no finished version yet: fall back to the latest, so a collecting disease shows its progress
+  const n = asked ?? run.default_version ?? run.versions[run.versions.length - 1]?.version ?? null
   const meta = run.versions.find((m) => m.version === n) ?? null
   return { diseaseId: run.disease_id, version: n, meta }
 }
 
 export function RunProvider({ children }: { children: ReactNode }) {
   const [params, setParams] = useSearchParams()
+  const navigate = useNavigate()
+  const pathDisease = useMatch('/disease/:diseaseId/*')?.params.diseaseId ?? null
   const [runs, setRuns] = useState<RunSummary[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -88,7 +93,7 @@ export function RunProvider({ children }: { children: ReactNode }) {
     void load()
   }, [load])
 
-  const { diseaseId, version, meta } = select(runs, params.get('d'), params.get('v'))
+  const { diseaseId, version, meta } = select(runs, pathDisease, params.get('v'))
   const collecting = meta?.status === 'queued' || meta?.status === 'running'
 
   // One event stream per selected run: the sidebar glyphs and the Discover progress share it.
@@ -123,13 +128,16 @@ export function RunProvider({ children }: { children: ReactNode }) {
   }, [otherLive, load])
 
   const setRun = useCallback((d: string, v: number, opts?: { replace?: boolean }) => {
-    setParams((p) => {
-      const next = new URLSearchParams(p)
-      next.set('d', d)
-      next.set('v', String(v))
-      return next
-    }, { replace: opts?.replace })
-  }, [setParams])
+    if (d === pathDisease) {
+      setParams((p) => {
+        const next = new URLSearchParams(p)
+        next.set('v', String(v))
+        return next
+      }, { replace: opts?.replace })
+    } else {
+      void navigate(diseasePath(d, 'reports', v), { replace: opts?.replace })
+    }
+  }, [pathDisease, setParams, navigate])
 
   return (
     <RunContext.Provider value={{ runs, diseaseId, version, meta, loading, error, setRun,

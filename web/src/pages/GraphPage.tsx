@@ -45,7 +45,7 @@ export function GraphPage() {
 
   return (
     <article>
-      <PageHeader eyebrow="2 · GRAPH" title="Knowledge graph" />
+      <PageHeader eyebrow="EXPLORE" title="Knowledge graph" />
       <div className="prose-serif max-w-[44rem]">
         <p>
           The four agents’ data merged into one graph: seed genes from Open Targets, protein–protein

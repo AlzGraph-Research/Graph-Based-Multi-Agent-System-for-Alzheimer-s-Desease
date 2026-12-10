@@ -116,7 +116,7 @@ export function Ask() {
 
   return (
     <article>
-      <PageHeader eyebrow="4 · RESULTS" title="Ask the agents" />
+      <PageHeader eyebrow="EXPLORE" title="Ask the agents" />
       <p className="caption -mt-2 mb-5 italic">{IN_SILICO_LINE}</p>
       <div className="prose-serif max-w-[44rem]">
         <p>

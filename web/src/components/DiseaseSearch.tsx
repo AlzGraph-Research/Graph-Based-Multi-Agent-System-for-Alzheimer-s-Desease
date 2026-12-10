@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react'
 import { useEffect, useId, useState, type KeyboardEvent } from 'react'
 import { api } from '@/api/client'
 import type { DiseaseHit, RunSummary } from '@/api/types'
@@ -22,15 +23,23 @@ interface Result {
 
 const normalize = (q: string) => q.split(/\s+/).filter(Boolean).join(' ')
 
-function badge(runs: RunSummary[], id: string): 'ready' | 'collecting' | null {
+type Badge = 'studied' | 'collecting' | 'new'
+
+const BADGE_CLASS: Record<Badge, string> = {
+  studied: 'border-ok/40 bg-ok/5 text-ok',
+  collecting: 'border-primary/40 bg-primary/5 text-primary',
+  new: 'border-rule text-ink-muted',
+}
+
+function badge(runs: RunSummary[], id: string): Badge {
   const run = runs.find((r) => r.disease_id === id)
-  if (!run) return null
-  if (run.default_version !== null) return 'ready'
-  return run.versions.some((m) => m.status === 'queued' || m.status === 'running') ? 'collecting' : null
+  if (!run) return 'new'
+  if (run.default_version !== null) return 'studied'
+  return run.versions.some((m) => m.status === 'queued' || m.status === 'running') ? 'collecting' : 'new'
 }
 
 /** A combobox over the Open Targets disease search. Diseases that already have a finished
- *  collection are marked "ready". */
+ *  collection are marked "studied", the others "collecting" or "new". */
 export function DiseaseSearch({ onPick, autoFocus = false }: {
   onPick: (d: PickedDisease) => void
   autoFocus?: boolean
@@ -97,74 +106,76 @@ export function DiseaseSearch({ onPick, autoFocus = false }: {
   else if (answer && hits.length === 0) status = `No disease in Open Targets matches “${term}”.`
 
   return (
-    <div className="relative max-w-[44rem]">
-      <label htmlFor={`${id}-input`} className="mb-1 block text-[0.88rem] font-medium">
+    <div>
+      <label htmlFor={`${id}-input`} className="sr-only">
         Search for a disease
       </label>
-      <input
-        id={`${id}-input`}
-        type="text"
-        role="combobox"
-        aria-expanded={showList}
-        aria-controls={listId}
-        aria-autocomplete="list"
-        aria-activedescendant={showList && active >= 0 ? `${id}-opt-${active}` : undefined}
-        autoComplete="off"
-        autoFocus={autoFocus}
-        spellCheck={false}
-        value={query}
-        placeholder="e.g. Parkinson disease, asthma, type 2 diabetes"
-        onChange={(e) => {
-          setQuery(e.target.value)
-          setActive(-1)
-          setOpen(true)
-        }}
-        onFocus={() => setOpen(true)}
-        onBlur={() => setOpen(false)}
-        onKeyDown={onKey}
-        className="h-10 w-full rounded-sm border border-input bg-white px-3 text-[0.92rem] outline-none focus:border-primary"
-      />
-      <p className="mt-1 min-h-[1.2rem] text-[0.75rem] text-ink-muted" role="status" aria-live="polite">
-        {status ?? (searchable ? `${hits.length} matching disease${hits.length === 1 ? '' : 's'}` : '')}
-      </p>
-      <ul
-        id={listId}
-        role="listbox"
-        aria-label="Matching diseases"
-        hidden={!showList}
-        className="absolute top-[4.4rem] right-0 left-0 z-20 max-h-[22rem] overflow-y-auto rounded-sm border border-rule bg-white shadow-md"
-      >
-        {hits.map((h, i) => {
-          const b = badge(runs, h.id)
-          return (
-            <li
-              key={h.id}
-              id={`${id}-opt-${i}`}
-              role="option"
-              aria-selected={i === active}
-              onMouseDown={(e) => e.preventDefault()}
-              onMouseEnter={() => setActive(i)}
-              onClick={() => pick(h)}
-              className={cn('cursor-pointer border-b border-rule px-3 py-2 last:border-b-0',
-                            i === active && 'bg-panel')}
-            >
-              <div className="flex items-baseline gap-2 text-[0.88rem]">
-                <span className="font-semibold text-ink">{h.name}</span>
-                <span className="text-[0.75rem] text-ink-muted">{h.id}</span>
-                {b && (
-                  <span className={cn('ml-auto rounded-sm border px-1.5 text-[0.7rem] font-medium',
-                                      b === 'ready' ? 'border-ok text-ok' : 'border-rule text-ink-muted')}>
+      <div className="relative">
+        <Search aria-hidden="true" strokeWidth={1.75}
+                className="pointer-events-none absolute top-1/2 left-4 size-[1.15rem] -translate-y-1/2 text-ink-muted" />
+        <input
+          id={`${id}-input`}
+          type="text"
+          role="combobox"
+          aria-expanded={showList}
+          aria-controls={listId}
+          aria-autocomplete="list"
+          aria-activedescendant={showList && active >= 0 ? `${id}-opt-${active}` : undefined}
+          autoComplete="off"
+          autoFocus={autoFocus}
+          spellCheck={false}
+          value={query}
+          placeholder="Search for a disease, e.g. Parkinson disease, asthma"
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setActive(-1)
+            setOpen(true)
+          }}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onKeyDown={onKey}
+          className="h-[52px] w-full rounded-sm border-[1.5px] border-[var(--az-rule)] bg-white pr-4 pl-11 text-[1rem] text-ink outline-none placeholder:text-ink-muted/80 focus:border-primary focus-visible:ring-3 focus-visible:ring-primary/15"
+        />
+        <ul
+          id={listId}
+          role="listbox"
+          aria-label="Matching diseases"
+          hidden={!showList}
+          className="absolute top-[calc(100%+4px)] right-0 left-0 z-20 max-h-[22rem] overflow-y-auto rounded-sm border-[1.5px] border-[var(--az-rule)] bg-white shadow-[0_6px_18px_rgba(29,29,29,0.08)]"
+        >
+          {hits.map((h, i) => {
+            const b = badge(runs, h.id)
+            return (
+              <li
+                key={h.id}
+                id={`${id}-opt-${i}`}
+                role="option"
+                aria-selected={i === active}
+                onMouseDown={(e) => e.preventDefault()}
+                onMouseEnter={() => setActive(i)}
+                onClick={() => pick(h)}
+                className={cn('min-h-11 cursor-pointer border-b border-rule px-4 py-2.5 last:border-b-0',
+                              i === active && 'bg-panel')}
+              >
+                <div className="flex items-baseline gap-2 text-[0.92rem]">
+                  <span className="font-semibold text-ink">{h.name}</span>
+                  <span className="text-[0.75rem] text-ink-muted tabular-nums">{h.id}</span>
+                  <span className={cn('ml-auto shrink-0 rounded-sm border px-1.5 py-px text-[0.66rem] font-semibold tracking-[0.06em] uppercase',
+                                      BADGE_CLASS[b])}>
                     {b}
                   </span>
+                </div>
+                {h.description && (
+                  <p className="mt-0.5 line-clamp-2 text-[0.78rem] leading-snug text-ink-muted">{h.description}</p>
                 )}
-              </div>
-              {h.description && (
-                <p className="mt-0.5 line-clamp-2 text-[0.78rem] leading-snug text-ink-muted">{h.description}</p>
-              )}
-            </li>
-          )
-        })}
-      </ul>
+              </li>
+            )
+          })}
+        </ul>
+      </div>
+      <p className="mt-1.5 min-h-[1.2rem] text-[0.75rem] text-ink-muted" role="status" aria-live="polite">
+        {status ?? (searchable ? `${hits.length} matching disease${hits.length === 1 ? '' : 's'}` : '')}
+      </p>
     </div>
   )
 }

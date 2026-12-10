@@ -1,20 +1,19 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router'
-import { api, ApiError, apiUrl } from '@/api/client'
+import { Link, useNavigate } from 'react-router'
+import { api, apiUrl } from '@/api/client'
 import type { DiscoverReply, DiscoveryEvent, Focus, VersionDetail, VersionMeta } from '@/api/types'
 import { errorText, useApi } from '@/api/useApi'
 import { useEventStream } from '@/api/sse'
-import { DiseaseSearch, type PickedDisease } from '@/components/DiseaseSearch'
 import { Notice } from '@/components/Notice'
 import { PageHeader } from '@/components/PageHeader'
 import { ProgressTimeline } from '@/components/ProgressTimeline'
 import { RunProgress } from '@/components/RunProgress'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
 import { cn } from '@/lib/utils'
+import { useDiseaseLink } from '@/state/links'
 import { useRun } from '@/state/run'
 import { runProblem } from '@/state/runStatus'
 
-const STEP_NAMES = ['DISEASE', 'FOCUS', 'RUN'] as const
 const DEFAULT_FOCUS: Focus = {
   keywords: [], method: null, exclude_hubs: false, n_candidates: 10, n_cards: 5,
 }
@@ -22,120 +21,54 @@ const DEFAULT_FOCUS: Focus = {
 const clamp = (v: number, lo: number, hi: number) =>
   Number.isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : lo
 
-/** The discovery wizard: 1 disease, 2 focus, 3 the agents running live; then the report. */
+/** Versions shown as a collection in progress (or how it failed) instead of a ready run. */
+const COLLECTING: VersionMeta['status'][] = ['queued', 'running', 'failed']
+
+type StepId = 'collect' | 'focus' | 'run'
+const STEP_TITLES: Record<StepId, string> = {
+  collect: 'Collecting the data',
+  focus: 'What should the agents look for?',
+  run: 'The agents are working',
+}
+
+/** The discovery wizard for the disease in the path: collect (only while its data is still
+ *  being gathered), focus, then the agents running live; then the report. */
 export function Discover() {
   const run = useRun()
-  const [step, setStep] = useState(1)
-  const [focus, setFocus] = useState<Focus>(DEFAULT_FOCUS)
-  const [jobId, setJobId] = useState<string | null>(null)
-
-  // Another run selected in the sidebar: start again from step 1. A run chosen in step 1
-  // itself keeps the step it asked for.
-  const runKey = `${run.diseaseId}|${run.version}`
-  const [seenRun, setSeenRun] = useState(runKey)
-  const [chosen, setChosen] = useState<string | null>(null)
-  if (seenRun !== runKey && !jobId) {
-    setSeenRun(runKey)
-    if (runKey !== chosen) setStep(1)
-  }
-
-  const choose = (diseaseId: string, version: number, next: 1 | 2) => {
-    setChosen(`${diseaseId}|${version}`)
-    run.setRun(diseaseId, version)
-    setStep(next)
-  }
-
-  const titles = ['Which disease?', 'What should the agents look for?', 'The agents are working']
+  const problem = run.meta ? null : runProblem(run)
   return (
     <article>
-      <PageHeader eyebrow="3 · DISCOVER" title="Discover new pathways" />
-      <div className="mt-2 mb-6 text-[0.7rem] font-medium tracking-[0.08em] text-ink-muted">
-        STEP {step} OF 3 · {STEP_NAMES[step - 1]}
-      </div>
-      <h2 className="mb-4 font-serif text-[1.45rem] leading-tight font-semibold">{titles[step - 1]}</h2>
-      {step === 1 && <DiseaseStep onNext={() => setStep(2)} choose={choose} />}
-      {step === 2 && (
-        <FocusStep focus={focus} setFocus={setFocus} onBack={() => setStep(1)}
-                   onStarted={(id) => { setJobId(id); setStep(3) }} />
-      )}
-      {step === 3 && jobId && <RunStep id={jobId} />}
+      <PageHeader eyebrow="DISCOVER" title="Discover new pathways" />
+      {run.meta
+        ? <Wizard key={`${run.diseaseId}|${run.version}`} meta={run.meta} />
+        : problem && <Notice tone={problem.tone} className="mt-4">{problem.text}</Notice>}
       <p className="caption mt-10 border-t border-rule pt-3 italic">{IN_SILICO_LINE}</p>
     </article>
   )
 }
 
-/** Versions shown as a collection in progress (or how it failed) instead of a ready run. */
-const COLLECTING: VersionMeta['status'][] = ['queued', 'running', 'failed']
+function Wizard({ meta }: { meta: VersionMeta }) {
+  const link = useDiseaseLink()
+  const navigate = useNavigate()
+  // Fixed when the wizard opens (it is keyed by the run): a collecting disease gets step 1.
+  const [withCollect] = useState(() => COLLECTING.includes(meta.status))
+  const [step, setStep] = useState<StepId>(withCollect ? 'collect' : 'focus')
+  const [focus, setFocus] = useState<Focus>(DEFAULT_FOCUS)
+  const [jobId, setJobId] = useState<string | null>(null)
 
-function DiseaseStep({ onNext, choose }: {
-  onNext: () => void
-  choose: (diseaseId: string, version: number, next: 1 | 2) => void
-}) {
-  const run = useRun()
-  const { state } = useLocation()
-  const [starting, setStarting] = useState<string | null>(null)
-  const [notice, setNotice] = useState<{ tone: 'info' | 'error'; text: string } | null>(null)
-  const collecting = run.meta !== null && COLLECTING.includes(run.meta.status)
-  const problem = collecting ? null : runProblem(run)
-
-  async function pick(d: PickedDisease) {
-    setNotice(null)
-    const ready = run.runs.find((r) => r.disease_id === d.id)?.default_version
-    if (ready !== undefined && ready !== null) {
-      choose(d.id, ready, 2)
-      return
-    }
-    setStarting(d.name)
-    try {
-      // 202: a new version is queued; 200: the disease is already collecting (or done).
-      const meta = await api.post<VersionMeta>('/runs', { disease_id: d.id, disease_name: d.name })
-      await run.refresh()
-      choose(meta.disease_id, meta.version, meta.status === 'done' ? 2 : 1)
-    } catch (e) {
-      setNotice(e instanceof ApiError && e.status === 429
-        ? { tone: 'info', text: e.detail }
-        : { tone: 'error', text: `The collection could not start (${errorText(e)}).` })
-    } finally {
-      setStarting(null)
-    }
-  }
-
+  const steps: StepId[] = withCollect ? ['collect', 'focus', 'run'] : ['focus', 'run']
   return (
     <>
-      <div className="prose-serif max-w-[44rem]">
-        <p>
-          A discovery works on one collected run: its knowledge graph, rankings and evidence papers.
-          Alzheimer disease is collected already. Search for any other disease in Open Targets:
-          one that is <i>ready</i> can be explored straight away, and for a new one the four
-          collection agents gather its data first.
-        </p>
+      <div className="mt-2 mb-6 text-[0.7rem] font-medium tracking-[0.08em] text-ink-muted">
+        STEP {steps.indexOf(step) + 1} OF {steps.length} · {step.toUpperCase()}
       </div>
-      <div className="mt-4">
-        <DiseaseSearch onPick={(d) => void pick(d)}
-                       autoFocus={Boolean((state as { focusSearch?: boolean } | null)?.focusSearch)} />
-      </div>
-      {starting && <Notice className="mt-4 max-w-[44rem]">Starting the collection for {starting}…</Notice>}
-      {notice && <Notice tone={notice.tone} className="mt-4 max-w-[44rem]">{notice.text}</Notice>}
-
-      {collecting && run.meta && <CollectStep meta={run.meta} onDone={onNext} />}
-      {!collecting && (
-        <>
-          {run.meta && (
-            <dl className="mt-6 grid max-w-md grid-cols-[7rem_1fr] gap-y-1 border-y border-rule py-3 text-[0.88rem]">
-              <dt className="text-ink-muted">Disease</dt>
-              <dd><b className="font-semibold">{run.meta.disease_name}</b> <span className="text-ink-muted">{run.meta.disease_id}</span></dd>
-              <dt className="text-ink-muted">Version</dt>
-              <dd>v{run.meta.version} · collected {run.meta.created_at.slice(0, 10)}</dd>
-            </dl>
-          )}
-          {problem && <Notice tone={problem.tone} className="mt-4">{problem.text}</Notice>}
-          <div className="mt-6">
-            <Button onClick={onNext} disabled={problem !== null}>
-              {run.meta ? `Next with ${run.meta.disease_name} →` : 'Next →'}
-            </Button>
-          </div>
-        </>
+      <h2 className="mb-4 font-serif text-[1.45rem] leading-tight font-semibold">{STEP_TITLES[step]}</h2>
+      {step === 'collect' && <CollectStep meta={meta} onDone={() => setStep('focus')} />}
+      {step === 'focus' && (
+        <FocusStep focus={focus} setFocus={setFocus} onBack={() => void navigate(link('reports'))}
+                   onStarted={(id) => { setJobId(id); setStep('run') }} />
       )}
+      {step === 'run' && jobId && <RunStep id={jobId} />}
     </>
   )
 }
@@ -159,7 +92,7 @@ function CollectStep({ meta, onDone }: { meta: VersionMeta; onDone: () => void }
       {status !== 'failed' && (
         <p className="mt-1 mb-4 max-w-[44rem] text-[0.88rem] text-ink-muted">
           Usually 5–25 minutes, depending on how much is known about the disease. You can leave
-          this page: the sidebar shows each agent’s status, and the disease stays selected.
+          this page: the sidebar shows each agent’s status, you can come back to this disease from the first page.
         </p>
       )}
       <div className={status === 'failed' ? 'mt-4' : undefined}>
@@ -302,7 +235,7 @@ function FocusStep({ focus, setFocus, onBack, onStarted }: {
           {sending ? 'Starting…' : 'Run agents →'}
         </Button>
         <button type="button" onClick={onBack} className="text-[0.88rem] text-ink-muted underline-offset-2 hover:underline">
-          ← Back
+          Cancel
         </button>
       </div>
       <p className="caption mt-3 max-w-[44rem]">
@@ -314,7 +247,7 @@ function FocusStep({ focus, setFocus, onBack, onStarted }: {
 
 function RunStep({ id }: { id: string }) {
   const navigate = useNavigate()
-  const { search } = useLocation()
+  const link = useDiseaseLink()
   const { events, done, error } = useEventStream<DiscoveryEvent>(
     apiUrl(`/discoveries/${encodeURIComponent(id)}/events`))
   const data = events.map((e) => e.data)
@@ -322,15 +255,15 @@ function RunStep({ id }: { id: string }) {
   const ok = done && finished?.status === 'done'
 
   useEffect(() => {
-    if (ok) navigate({ pathname: `/reports/${id}`, search })
-  }, [ok, id, search, navigate])
+    if (ok) void navigate(link(`reports/${encodeURIComponent(id)}`))
+  }, [ok, id, link, navigate])
 
   return (
     <>
       <p className="mb-4 max-w-[44rem] text-[0.88rem] text-ink-muted">
         This takes about 1–2 minutes. You can stay here and the report opens when it is ready, or
         leave: it will appear under{' '}
-        <Link to={{ pathname: '/reports', search }} className="text-primary underline-offset-2 hover:underline">Reports</Link>.
+        <Link to={link('reports')} className="text-primary underline-offset-2 hover:underline">Reports</Link>.
       </p>
       <ProgressTimeline events={data} />
       {error && !done && <Notice tone="error" className="mt-4">{error} The discovery keeps running; open it later from Reports.</Notice>}

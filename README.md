@@ -16,12 +16,17 @@ https://huggingface.co/spaces/daffakautsar/alzgraph). The Space sleeps after an 
 visitors, so the first visit after that takes 1–3 minutes.
 
 **New to the app?** Read the in-app guide,
-**[How to use AlzGraph](https://daffakautsar-alzgraph.hf.space/guide)** (also linked at the top
-of the sidebar). It shows how to study a new disease, explore one that is already collected,
-fetch more data when it is not enough, read the data versions, and use the results. You need
-only a web browser.
+**[About & how to use](https://daffakautsar-alzgraph.hf.space/guide)** (also linked at the
+bottom of the sidebar once you are inside a disease). It explains what AlzGraph is, maps the
+system to the project requirements, and shows how to study a new disease, explore one that is
+already collected, fetch more data when it is not enough, read the data versions, and use the
+results. You need only a web browser.
 
-![Home page of AlzGraph](docs/images/home.png)
+The first page is a public landing page: search for a disease to discover new pathways, or open
+one of the **Diseases studied** cards. (The screenshot below is of the earlier Home page and
+will be replaced.)
+
+![Earlier Home page of AlzGraph](docs/images/home.png)
 
 ---
 
@@ -59,17 +64,17 @@ To answer it, the system has to do five things, and each one is a step in the ap
                     └─────────┬──────────┘    (one automatic fetch-more round)
       ┌──────────────┬────────┴─────┬──────────────────┐
       ▼              ▼              ▼                  ▼
- Open Targets      STRING        Pathways            PubMed            1 · COLLECT
+ Open Targets      STRING        Pathways            PubMed            Collect
  disease–gene    protein–protein (Reactome + KEGG)  literature
       └──────────────┴────────┬─────┴──────────────────┘
                               ▼
-            Merged knowledge graph (NetworkX)                          2 · GRAPH
+            Merged knowledge graph (NetworkX)                          Knowledge graph
                               ▼
-   candidate ranking (random walk with restart, shortest paths,       3 · DISCOVER
+   candidate ranking (random walk with restart, shortest paths,       Discover
    Adamic-Adar) → quality gates → Orchestrator decision
    → Hypothesis ⇄ Critic
                               ▼
-   cited report · hide-and-recover evaluation · Ask the agents        4 · RESULTS
+   cited report · hide-and-recover evaluation · Ask the agents        Reports
 ```
 
 The results are **in-silico hypotheses**: ideas for researchers to test, not medical findings.
@@ -95,7 +100,7 @@ and version 2, with KEGG, in the background.
 ## 3. How the agents collect the data
 
 Each data source has its own agent with its own tool, and its own page in the app (sidebar
-**1 · COLLECT**). Every page explains what the agent does, shows its results as figures and
+group **COLLECTED DATA**). Every page explains what the agent does, shows its results as figures and
 tables, and lets you **ask that agent for more data**.
 
 | Agent | What it does |
@@ -147,7 +152,7 @@ pages, so you can always see why a new version appeared.
 
 ## 5. One knowledge graph
 
-The four agents' results are merged into one graph (sidebar **2 · GRAPH**):
+The four agents' results are merged into one graph (sidebar group **EXPLORE → Knowledge graph**):
 
 - **Nodes:** the disease, genes and pathways.
 - **Edges:** disease–gene associations (Open Targets), protein–protein interactions (STRING)
@@ -162,9 +167,11 @@ to the seed genes, and papers.
 ## 6. Discovering new pathways
 
 This is the main problem: finding genes and pathways that are **near** the known disease genes
-in the graph but **not yet linked** to the disease. The **New pathways** page (sidebar
-**3 · DISCOVER**) is a three-step wizard. You choose the disease, then a focus, and then watch
-the agents work.
+in the graph but **not yet linked** to the disease. You start it from the
+landing page (pick a disease in the search) or with **Run a new discovery** in a disease's
+sidebar. It is a short wizard: a new disease is first **collected** by the four agents (the
+Collect step), then you set a **focus**, and then you **run** it and watch the agents work. When
+the run ends, the report opens.
 
 ![Discover wizard](docs/images/discover.png)
 
@@ -242,7 +249,7 @@ version.
 
 ## 8. The report and the chat
 
-**The report** (sidebar **4 · RESULTS → Reports & evaluation**) is written like a short
+**The report** (sidebar **Reports**, or the **Diseases studied** cards on the landing page) is written like a short
 journal article, with these sections:
 
 1. Abstract
@@ -268,19 +275,23 @@ The agents plan, query the knowledge graph and check every citation before answe
 
 ## 9. The web app at a glance
 
-The sidebar follows the research workflow from top to bottom, under a **How to use** link
-and a disease and version selector:
+The app is organised around the disease. The landing page (`/`) is public: a disease search
+and the **Diseases studied** cards. Picking a disease in the search opens its discovery; a card
+opens its reports. Inside a disease, the sidebar shows:
 
-| Group | Page | What it shows |
+| Part | Page | What it shows |
 |---|---|---|
-| 1 · COLLECT | Open Targets | Disease–gene associations, with charts and a fetch-more panel |
+| Top | ← All diseases, disease name and id | Back to the landing page |
+| | Data version | Picker for the disease's data versions |
+| | Run a new discovery | Collect (only while collecting), Focus, then Run; the report opens |
+| | Reports | Run overview stats and the list of discovery reports, each with the hide-and-recover evaluation and a table comparing the data versions |
+| COLLECTED DATA | Open Targets | Disease–gene associations, with charts and a fetch-more panel |
 | | STRING | Protein interactions around the seed genes |
 | | Pathways (Reactome + KEGG) | Gene–pathway membership from both sources |
 | | PubMed | Literature counts and evidence per gene |
-| 2 · GRAPH | Knowledge graph | The merged graph (Cytoscape.js), with a gene drawer |
-| 3 · DISCOVER | New pathways | Focus form and the live agent run (candidates, gates, decision, cards) |
-| 4 · RESULTS | Reports & evaluation | The discovery reports, each with the hide-and-recover evaluation and a table comparing the data versions |
+| EXPLORE | Knowledge graph | The merged graph (Cytoscape.js), with a gene drawer |
 | | Ask the agents | Free-form questions answered by the agents |
+| Bottom | About & how to use | What AlzGraph is, how it meets the project requirements, and the how-to |
 
 Status glyphs: ● done, ◐ running, ○ waiting, ✕ failed.
 
@@ -302,16 +313,16 @@ The counters are kept in the run store, so a restart does not reset them.
 
 | Requirement | Where |
 |---|---|
-| Takes a disease name | Home page disease search (any Open Targets disease); CLI `python -m alzgraph <disease>` |
-| One agent per tool: disease–gene, protein interactions, pathways, literature | Sidebar 1 · COLLECT, one page per agent; `src/alzgraph/sources/`, `src/alzgraph/pipeline/collect.py` |
+| Takes a disease name | Landing page disease search (any Open Targets disease); CLI `python -m alzgraph <disease>` |
+| One agent per tool: disease–gene, protein interactions, pathways, literature | Sidebar group COLLECTED DATA, one page per agent; `src/alzgraph/sources/`, `src/alzgraph/pipeline/collect.py` |
 | Orchestrated multi-agent system (LLM agents, LangGraph) | Orchestrator gates and fetch-more (`src/alzgraph/pipeline/`), Hypothesis and Critic agents (`src/alzgraph/agents/`, `src/alzgraph/discovery/`) |
-| Merge the results into one graph | 2 · GRAPH → Knowledge graph; `src/alzgraph/graph/build.py` |
-| Rank candidates with shortest paths, random walks, link prediction | 3 · DISCOVER → New pathways; `src/alzgraph/ranking/methods.py` |
-| Explained report citing the evidence for each hypothesis | 4 · RESULTS → Reports & evaluation; Markdown and PDF export; `src/alzgraph/discovery/report.py` |
+| Merge the results into one graph | EXPLORE → Knowledge graph; `src/alzgraph/graph/build.py` |
+| Rank candidates with shortest paths, random walks, link prediction | Run a new discovery (Focus, Run); `src/alzgraph/ranking/methods.py` |
+| Explained report citing the evidence for each hypothesis | Reports (with evaluation); Markdown and PDF export; `src/alzgraph/discovery/report.py` |
 | Hide known links and check they are found again | Evaluation section of every report; `src/alzgraph/ranking/evaluate.py` |
 | Datasets: Open Targets, Reactome, KEGG, STRING, PubMed | All five, see [Where the data comes from](#2-where-the-data-comes-from) |
 | Online platform reachable from a public URL | Hugging Face Space: https://daffakautsar-alzgraph.hf.space |
-| Demo video: data → graph → analysis → results | To do; it follows the sidebar from top to bottom |
+| Demo video: data → graph → analysis → results | To do; it follows the app from the landing page search to the report |
 | Submission PDF (names, project, platform link, video link) | To do |
 
 ## 11. Run it yourself

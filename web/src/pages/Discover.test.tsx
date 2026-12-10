@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { RunSummary, VersionDetail, VersionMeta } from '@/api/types'
+import type { VersionDetail, VersionMeta } from '@/api/types'
 import { RunContext, RunProvider, type RunState } from '@/state/run'
 import { Discover } from './Discover'
 
@@ -55,11 +55,11 @@ function Where() {
 
 function renderDiscover() {
   return render(
-    <MemoryRouter initialEntries={['/discover?d=MONDO_0004975&v=1']}>
+    <MemoryRouter initialEntries={['/disease/MONDO_0004975/discover?v=1']}>
       <RunContext.Provider value={run}>
         <Routes>
-          <Route path="/discover" element={<Discover />} />
-          <Route path="/reports/:id" element={<p>report page</p>} />
+          <Route path="/disease/:diseaseId/discover" element={<Discover />} />
+          <Route path="/disease/:diseaseId/reports/:id" element={<p>report page</p>} />
         </Routes>
         <Where />
       </RunContext.Provider>
@@ -68,9 +68,7 @@ function renderDiscover() {
 }
 
 async function toFocusStep() {
-  expect(screen.getByText(/STEP 1 OF 3/)).toBeTruthy()
-  fireEvent.click(screen.getByRole('button', { name: /Next/ }))
-  expect(await screen.findByText(/STEP 2 OF 3/)).toBeTruthy()
+  expect(await screen.findByText('STEP 1 OF 2 · FOCUS')).toBeTruthy()
 }
 
 describe('Discover', () => {
@@ -101,8 +99,8 @@ describe('Discover', () => {
     await toFocusStep()
     fireEvent.click(screen.getByRole('button', { name: /Run agents/ }))
     expect(await screen.findByText("Today's discovery limit is reached.")).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/discover?d=MONDO_0004975&v=1')
-    expect(screen.getByText(/STEP 2 OF 3/)).toBeTruthy()
+    expect(screen.getByTestId('where').textContent).toBe('/disease/MONDO_0004975/discover?v=1')
+    expect(screen.getByText(/STEP 1 OF 2/)).toBeTruthy()
   })
 
   it('lists the best method first and posts the chosen focus', async () => {
@@ -118,7 +116,7 @@ describe('Discover', () => {
     fireEvent.keyDown(kw, { key: 'Enter' })
     fireEvent.click(screen.getByRole('checkbox', { name: /Exclude hub genes/ }))
     fireEvent.click(screen.getByRole('button', { name: /Run agents/ }))
-    expect(await screen.findByText(/STEP 3 OF 3/)).toBeTruthy()
+    expect(await screen.findByText(/STEP 2 OF 2 · RUN/)).toBeTruthy()
     expect(posted).toEqual({ disease_id: 'MONDO_0004975', version: 1, focus: {
       keywords: ['lipid'], method: 'sp', exclude_hubs: true, n_candidates: 10, n_cards: 5 } })
   })
@@ -132,7 +130,7 @@ describe('Discover', () => {
     fireEvent.change(kw, { target: { value: ['x'.repeat(70), ...words].join(', ') } })
     fireEvent.keyDown(kw, { key: 'Enter' })
     fireEvent.click(screen.getByRole('button', { name: /Run agents/ }))
-    expect(await screen.findByText(/STEP 3 OF 3/)).toBeTruthy()
+    expect(await screen.findByText(/STEP 2 OF 2 · RUN/)).toBeTruthy()
     const sent = (posted as { focus: { keywords: string[] } }).focus.keywords
     expect(sent).toEqual(['x'.repeat(60), ...words.slice(0, 9)])
   })
@@ -142,7 +140,7 @@ describe('Discover', () => {
     renderDiscover()
     await toFocusStep()
     fireEvent.click(screen.getByRole('button', { name: /Run agents/ }))
-    expect(await screen.findByText(/STEP 3 OF 3/)).toBeTruthy()
+    expect(await screen.findByText(/STEP 2 OF 2 · RUN/)).toBeTruthy()
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
     const es = FakeEventSource.instances[0]
     expect(es.url).toBe('/api/discoveries/abc/events')
@@ -154,35 +152,24 @@ describe('Discover', () => {
     expect(screen.getByText(/10 candidates/)).toBeTruthy()
     act(() => es.emit('finished', { seq: 3, type: 'finished', status: 'done', error: null }))
     expect(await screen.findByText('report page')).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/reports/abc?d=MONDO_0004975&v=1')
+    expect(screen.getByTestId('where').textContent).toBe('/disease/MONDO_0004975/reports/abc?v=1')
   })
 })
 
-describe('Discover step 1: any disease', () => {
-  const parkinson: VersionMeta = { ...meta, disease_id: 'MONDO_0005180', disease_name: 'Parkinson disease' }
-  const asthma: VersionMeta = { ...meta, disease_id: 'MONDO_0004979', disease_name: 'asthma',
-                                status: 'queued', agents: {}, trigger: 'user' }
-  const summary = (m: VersionMeta, dv: number | null): RunSummary =>
-    ({ disease_id: m.disease_id, disease_name: m.disease_name, default_version: dv, versions: [m] })
-  let runs: RunSummary[]
-  let postReply: () => Response
-  let posted: unknown
+describe('Discover inside a disease', () => {
+  const at = (status: VersionMeta['status'], error: string | null = null): VersionMeta =>
+    ({ ...meta, status, error, agents: status === 'done' ? meta.agents : {} })
+  let current: VersionMeta
 
   beforeEach(() => {
     FakeEventSource.instances = []
-    runs = [summary(meta, 1), summary(parkinson, 1)]
+    current = meta
     vi.stubGlobal('EventSource', FakeEventSource)
-    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
-      if (url === '/api/runs' && init?.method === 'POST') {
-        posted = JSON.parse(String(init.body))
-        return postReply()
-      }
-      if (url === '/api/runs') return new Response(JSON.stringify(runs))
-      if (url.startsWith('/api/diseases/search')) {
-        return new Response(JSON.stringify([
-          { id: parkinson.disease_id, name: parkinson.disease_name, description: '' },
-          { id: asthma.disease_id, name: asthma.disease_name, description: 'A lung disease.' },
-        ]))
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url === '/api/runs') {
+        return new Response(JSON.stringify([{ disease_id: current.disease_id,
+          disease_name: current.disease_name, default_version: current.status === 'done' ? 1 : null,
+          versions: [current] }]))
       }
       if (url === '/api/queue') return new Response('[]')
       if (url.startsWith('/api/runs/')) return new Response(JSON.stringify(detail))
@@ -196,65 +183,44 @@ describe('Discover step 1: any disease', () => {
 
   function renderLive() {
     return render(
-      <MemoryRouter initialEntries={['/discover']}>
+      <MemoryRouter initialEntries={['/disease/MONDO_0004975/discover?v=1']}>
         <RunProvider>
-          <Routes><Route path="/discover" element={<Discover />} /></Routes>
+          <Routes><Route path="/disease/:diseaseId/discover" element={<Discover />} /></Routes>
           <Where />
         </RunProvider>
       </MemoryRouter>,
     )
   }
 
-  async function searchAndPick(name: string) {
-    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'dis' } })
-    const option = (await screen.findAllByRole('option')).find((o) => o.textContent?.includes(name))!
-    fireEvent.click(option)
-  }
-
-  it('goes to step 2 with a ready disease selected', async () => {
+  it('opens on Focus for a collected disease', async () => {
     renderLive()
-    await screen.findByText(/Next with Alzheimer disease/)
-    await searchAndPick('Parkinson disease')
-    expect(await screen.findByText(/STEP 2 OF 3/)).toBeTruthy()
-    expect(screen.getByTestId('where').textContent).toBe('/discover?d=MONDO_0005180&v=1')
+    expect(await screen.findByRole('heading', { name: 'What should the agents look for?' })).toBeTruthy()
+    expect(screen.getByText('STEP 1 OF 2 · FOCUS')).toBeTruthy()
   })
 
-  it('starts a new disease and follows its agents until it is done', async () => {
-    postReply = () => {
-      runs = [...runs, summary(asthma, null)]
-      return new Response(JSON.stringify(asthma), { status: 202 })
-    }
+  it('follows a collecting disease, then opens Focus', async () => {
+    current = at('running')
     renderLive()
-    await screen.findByText(/Next with Alzheimer disease/)
-    await searchAndPick('asthma')
-    expect(await screen.findByText(/Collecting/)).toBeTruthy()
-    expect(posted).toEqual({ disease_id: 'MONDO_0004979', disease_name: 'asthma' })
-    expect(screen.getByTestId('where').textContent).toBe('/discover?d=MONDO_0004979&v=1')
-    expect(screen.getByText(/Usually 5–25 minutes/)).toBeTruthy()
-    // the stream opens once the refreshed run list names the new version: wait for it
+    expect(await screen.findByText('STEP 1 OF 3 · COLLECT')).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'Collecting the data' })).toBeTruthy()
     await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
-    const es = FakeEventSource.instances[0]
-    expect(es.url).toBe('/api/runs/MONDO_0004979/v/1/events')
-    act(() => {
-      es.emit('agent', { seq: 1, type: 'agent', agent: 'opentargets', status: 'running',
-                         message: 'collecting', counts: {} })
-    })
-    expect(screen.getByText('Open Targets').closest('li')!.textContent).toContain('◐')
-    runs = [summary(meta, 1), summary(parkinson, 1),
-            summary({ ...asthma, status: 'done' }, 1)]
-    act(() => es.emit('finished', { seq: 2, type: 'finished', status: 'done', error: null }))
-    expect(await screen.findByText(/STEP 2 OF 3/)).toBeTruthy()
-    await waitFor(() => expect(FakeEventSource.instances).toHaveLength(1))
+    current = at('done')
+    act(() => FakeEventSource.instances[0].emit('finished',
+      { seq: 1, type: 'finished', status: 'done', error: null }))
+    expect(await screen.findByRole('heading', { name: 'What should the agents look for?' })).toBeTruthy()
+    expect(screen.getByText('STEP 2 OF 3 · FOCUS')).toBeTruthy()
   })
 
-  it('shows the limit message calmly when no more runs are allowed today', async () => {
-    postReply = () => new Response(JSON.stringify({ detail: 'Today’s 3 collection runs are used.' }),
-                                   { status: 429 })
+  it('a failed collection stays on Collect with its error', async () => {
+    current = at('failed', 'boom')
     renderLive()
-    await screen.findByText(/Next with Alzheimer disease/)
-    await searchAndPick('asthma')
-    const notice = await screen.findByText('Today’s 3 collection runs are used.')
-    expect(notice.getAttribute('role')).toBe('status')
-    expect(screen.getByText(/STEP 1 OF 3/)).toBeTruthy()
+    expect(await screen.findByText('STEP 1 OF 3 · COLLECT')).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'What should the agents look for?' })).toBeNull()
+  })
+
+  it('Cancel on Focus goes to the disease reports', async () => {
+    renderLive()
+    fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
+    expect(screen.getByTestId('where').textContent).toBe('/disease/MONDO_0004975/reports?v=1')
   })
 })
