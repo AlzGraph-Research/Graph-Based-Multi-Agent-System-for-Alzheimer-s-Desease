@@ -39,19 +39,33 @@ describe('RunProvider', () => {
     vi.unstubAllGlobals()
   })
 
-  it("defaults to the first run's default version", async () => {
+  it('selects nothing outside a disease', async () => {
     renderAt('/')
-    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|2|Disease one'))
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('null|null|-'))
   })
 
-  it('reads the selection from ?d=&v=', async () => {
-    renderAt('/graph?d=D2&v=1')
+  it('reads the disease from the path and ?v=', async () => {
+    renderAt('/disease/D2/graph?v=1')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D2|1|Disease two'))
   })
 
-  it('uses the default version when only ?d= is given', async () => {
-    renderAt('/graph?d=D1')
+  it('uses the default version without ?v=', async () => {
+    renderAt('/disease/D1/graph')
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|2|Disease one'))
+  })
+
+  it('keeps an unknown ?v= with no meta', async () => {
+    renderAt('/disease/D1/graph?v=9')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe('D1|9|-'))
+  })
+
+  it('decodes an encoded disease id', async () => {
+    const id = 'Orphanet 123/x'
+    const odd = { ...RUNS[1], disease_id: id, disease_name: 'Odd',
+                  versions: [{ ...version(1), disease_id: id, disease_name: 'Odd' }] }
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify([...RUNS, odd]))))
+    renderAt('/disease/Orphanet%20123%2Fx/reports')
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(`${id}|1|Odd`))
   })
 })
 
@@ -100,7 +114,7 @@ describe('RunProvider live run', () => {
 
   it('follows the selected collecting version with one stream and reloads the runs when it ends', async () => {
     render(
-      <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+      <MemoryRouter initialEntries={['/disease/D1/reports?v=1']}>
         <RunProvider><LiveProbe /></RunProvider>
       </MemoryRouter>,
     )
@@ -123,7 +137,7 @@ describe('RunProvider live run', () => {
     runs = [{ disease_id: 'D1', disease_name: 'Disease one', default_version: null,
               versions: [{ ...version(1, 'failed'), trigger: 'user' }] }]
     render(
-      <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+      <MemoryRouter initialEntries={['/disease/D1/reports?v=1']}>
         <RunProvider><LiveProbe /></RunProvider>
       </MemoryRouter>,
     )
@@ -142,7 +156,7 @@ describe('RunProvider live run', () => {
       runs = [{ disease_id: 'D1', disease_name: 'Disease one', default_version: 1,
                 versions: [version(1), { ...version(2, 'running'), trigger: 'auto', parent: 1 }] }]
       render(
-        <MemoryRouter initialEntries={['/?d=D1&v=1']}>
+        <MemoryRouter initialEntries={['/disease/D1/reports?v=1']}>
           <RunProvider><LiveProbe /></RunProvider>
         </MemoryRouter>,
       )
