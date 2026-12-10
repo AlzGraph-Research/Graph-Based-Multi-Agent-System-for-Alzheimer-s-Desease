@@ -1,5 +1,5 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
-import { Link, MemoryRouter, Route, Routes } from 'react-router'
+import { Link, MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { DiscoveryDoc, Focus } from '@/api/types'
 import { RunContext, type RunState } from '@/state/run'
@@ -63,12 +63,30 @@ describe('Report', () => {
     expect(print).toHaveBeenCalledOnce()
   })
 
-  it('selects the report disease and version in the sidebar, replacing the history entry', async () => {
+  it('moves a report opened under another disease to its own', async () => {
+    const parkinson = { ...doc('aaa', 'Report P'), disease_id: 'D2', version: 1 }
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(parkinson)))))
+    function Where() {
+      const l = useLocation()
+      return <div data-testid="where">{l.pathname + l.search}</div>
+    }
+    render(
+      <RunContext.Provider value={noRun}>
+        <MemoryRouter initialEntries={['/disease/D1/reports/aaa']}>
+          <Where />
+          <Routes><Route path="/disease/:diseaseId/reports/:discoveryId" element={<Report />} /></Routes>
+        </MemoryRouter>
+      </RunContext.Provider>,
+    )
+    await screen.findByRole('heading', { name: 'Report P' })
+    expect(screen.getByTestId('where').textContent).toBe('/disease/D2/reports/aaa?v=1')
+  })
+
+  it('selects the report version in the sidebar, replacing the history entry', async () => {
     const setRun = vi.fn()
     const state = { runs: [], diseaseId: 'MONDO_0004975', version: 2, meta: null, loading: false,
                     error: null, setRun, refresh: async () => {}, live: null } as RunState
-    const parkinson = { ...doc('aaa', 'Report P'), disease_id: 'MONDO_0005180', version: 1 }
-    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(parkinson)))))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify(doc('aaa', 'Report A'))))))
     render(
       <RunContext.Provider value={state}>
         <MemoryRouter initialEntries={['/disease/MONDO_0004975/reports/aaa']}>
@@ -76,8 +94,8 @@ describe('Report', () => {
         </MemoryRouter>
       </RunContext.Provider>,
     )
-    expect(await screen.findByRole('heading', { name: 'Report P' })).toBeTruthy()
-    expect(setRun).toHaveBeenCalledWith('MONDO_0005180', 1, { replace: true })
+    expect(await screen.findByRole('heading', { name: 'Report A' })).toBeTruthy()
+    expect(setRun).toHaveBeenCalledWith('MONDO_0004975', 1, { replace: true })
   })
 
   it('leaves the selection alone when it already matches the report', async () => {

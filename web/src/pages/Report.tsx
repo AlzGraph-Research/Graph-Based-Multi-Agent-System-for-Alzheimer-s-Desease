@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Link, useParams } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 import { apiUrl } from '@/api/client'
 import type { DiscoveryDoc, DiscoveryEvent, ReportDoc } from '@/api/types'
 import { useEventStream } from '@/api/sse'
@@ -11,14 +11,15 @@ import { Blocks } from '@/components/report/Blocks'
 import { sectionAnchor } from '@/components/report/anchors'
 import { Toc } from '@/components/report/Toc'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
+import { diseasePath } from '@/lib/paths'
 import { useDiseaseLink } from '@/state/links'
 import { RunContext } from '@/state/run'
 
 /** One explained report of a discovery, in the journal style with a sticky contents column. */
 export function Report() {
-  const { discoveryId = '' } = useParams()
+  const { discoveryId = '', diseaseId = '' } = useParams()
   // Keyed by id: another report starts empty instead of showing the previous one meanwhile.
-  return <ReportFor key={discoveryId} discoveryId={discoveryId} />
+  return <ReportFor key={discoveryId} discoveryId={discoveryId} routeDiseaseId={diseaseId} />
 }
 
 /** A report opened by URL shows its own disease and version in the sidebar. Replaces the
@@ -36,13 +37,15 @@ function useSelectReportRun(diseaseId: string | undefined, version: number | und
   }, [setRun, selected, diseaseId, version])
 }
 
-function ReportFor({ discoveryId }: { discoveryId: string }) {
+function ReportFor({ discoveryId, routeDiseaseId }: { discoveryId: string; routeDiseaseId: string }) {
   const link = useDiseaseLink()
   const [reload, setReload] = useState(0)
   const path = `/discoveries/${encodeURIComponent(discoveryId)}${reload ? `?r=${reload}` : ''}`
   const { data, error, loading } = useApi<DiscoveryDoc>(path, { keep: true })
   const refresh = useCallback(() => setReload((n) => n + 1), [])
-  useSelectReportRun(data?.disease_id, data?.version)
+  // A report opened under another disease is moved to its own (below), not selected here.
+  const inRoute = data?.disease_id === routeDiseaseId
+  useSelectReportRun(inRoute ? data?.disease_id : undefined, data?.version)
 
   const back = (
     <Link to={link('reports')} className="text-[0.8rem] text-primary underline-offset-2 hover:underline">
@@ -51,6 +54,9 @@ function ReportFor({ discoveryId }: { discoveryId: string }) {
   )
   if (error) return <>{back}<Notice tone="error" className="mt-4">The report could not be loaded ({error}).</Notice></>
   if (!data) return loading ? <Notice>Loading the report…</Notice> : null
+  if (!inRoute) {
+    return <Navigate replace to={diseasePath(data.disease_id, `reports/${encodeURIComponent(discoveryId)}`, data.version)} />
+  }
 
   if (data.status === 'queued' || data.status === 'running') {
     return (

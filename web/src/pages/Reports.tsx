@@ -1,12 +1,14 @@
 import { Link } from 'react-router'
-import type { DiscoveryStatus, DiscoverySummary, Focus } from '@/api/types'
+import type { DiscoveryStatus, DiscoverySummary, Focus, VersionDetail } from '@/api/types'
 import { useApi } from '@/api/useApi'
 import { JournalTable, type Column } from '@/components/JournalTable'
 import { Notice } from '@/components/Notice'
 import { PageHeader } from '@/components/PageHeader'
+import { StatRow } from '@/components/StatRow'
 import { GENE_METHOD_NAMES, IN_SILICO_LINE } from '@/lib/format'
 import { useDiseaseLink } from '@/state/links'
 import { useRun } from '@/state/run'
+import { runProblem } from '@/state/runStatus'
 
 const STATUS_WORD: Record<DiscoveryStatus, string> = {
   done: '● done', running: '◐ running', queued: '○ waiting', failed: '✕ failed',
@@ -20,6 +22,38 @@ function focusSummary(f: Focus): string {
     ...(f.exclude_hubs ? ['hubs excluded'] : []),
     `${f.n_candidates} candidates`,
   ].join(' · ')
+}
+
+/** What the selected run holds: the graph's counts and the best methods by evaluation. */
+function RunOverview() {
+  const run = useRun()
+  const problem = runProblem(run)
+  const path = problem ? null : `/runs/${encodeURIComponent(run.diseaseId!)}/v/${run.version}`
+  const { data, error, loading } = useApi<VersionDetail>(path)
+  const ov = data?.overview
+  return (
+    <section className="mt-6" aria-label="Run overview">
+      {problem && <Notice tone={problem.tone}>{problem.text}</Notice>}
+      {loading && <Notice>Loading the run overview…</Notice>}
+      {error && <Notice tone="error">The server could not load this run ({error}).</Notice>}
+      {ov && (
+        <StatRow items={[
+          { label: 'Genes in the graph', value: ov.counts.genes },
+          { label: 'Seed genes', value: ov.counts.seeds },
+          { label: 'Novel candidates', value: ov.counts.novel },
+          { label: 'Pathways', value: ov.counts.pathways },
+          { label: 'Interactions', value: ov.counts.ppi_edges },
+          { label: 'Evidence papers', value: ov.counts.papers },
+        ]} />
+      )}
+      {ov && (
+        <p className="caption -mt-3 mb-4">
+          Data retrieved {ov.retrieved_at.slice(0, 10)}. Best methods by evaluation: genes <b>{ov.best_gene}</b>,
+          pathways <b>{ov.best_pw}</b>.
+        </p>
+      )}
+    </section>
+  )
 }
 
 /** Every discovery of the selected disease, newest first. */
@@ -56,7 +90,7 @@ export function Reports() {
 
   return (
     <article>
-      <PageHeader eyebrow="4 · RESULTS" title="Reports" />
+      <PageHeader eyebrow="REPORTS" title="Reports" />
       <div className="prose-serif max-w-[44rem]">
         <p>
           Each discovery produces an explained report: the data, the knowledge graph, the evaluation
@@ -64,6 +98,7 @@ export function Reports() {
           citations a Critic agent has checked.
         </p>
       </div>
+      <RunOverview />
       {!path && !run.loading && <Notice className="mt-4">Choose a run in the sidebar to see its reports.</Notice>}
       {loading && <Notice className="mt-4">Loading the reports…</Notice>}
       {error && <Notice tone="error" className="mt-4">The reports could not be loaded ({error}).</Notice>}
