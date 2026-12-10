@@ -43,31 +43,34 @@ export function Landing() {
   }
 
   return (
-    <div>
-      <div className="text-[0.7rem] font-medium tracking-[0.08em] text-ink-muted">
+    <div className="mx-auto max-w-[760px] pt-4 sm:pt-12">
+      <div className="text-[0.7rem] font-medium tracking-[0.12em] text-ink-muted">
         GRAPH-BASED MULTI-AGENT DISCOVERY
       </div>
-      <h1 className="mt-2 font-serif text-[2.2rem] leading-tight font-semibold">
+      <h1 className="mt-3 font-serif text-[2.1rem] leading-[1.12] font-semibold tracking-[-0.01em] text-ink sm:text-[2.75rem]">
         Discover new pathways for a disease
       </h1>
-      <p className="mt-3 max-w-[44rem] text-ink-muted">
+      <p className="mt-4 max-w-[40rem] font-serif text-[1.125rem] leading-[1.6] text-ink-muted">
         Agents collect what public databases know about a disease, merge it into a knowledge
         graph, and propose candidate pathways with cited evidence.
       </p>
-      <div className="mt-6 max-w-[44rem]">
+      <div className="mt-8">
         <DiseaseSearch onPick={(d) => void pick(d)} autoFocus />
-        <p className="mt-2 text-[0.8rem] text-ink-muted">
+        <p className="mt-1 text-[0.8rem] leading-snug text-ink-muted">
           Picking a disease opens its discovery. A new disease is first collected by the four
           agents (5–25 minutes).
         </p>
       </div>
-      {starting && <Notice className="mt-4 max-w-[44rem]">Starting the collection for {starting}…</Notice>}
-      {notice && <Notice tone={notice.tone} className="mt-4 max-w-[44rem]">{notice.text}</Notice>}
+      {starting && <Notice className="mt-4">Starting the collection for {starting}…</Notice>}
+      {notice && <Notice tone={notice.tone} className="mt-4">{notice.text}</Notice>}
 
       {runs.length > 0 && (
-        <section className="mt-12" aria-labelledby="studied-heading">
-          <h2 id="studied-heading" className="font-serif text-[1.3rem] font-semibold">Diseases studied</h2>
-          <ul className="mt-4 grid gap-3 sm:grid-cols-2">
+        <section className="mt-14" aria-labelledby="studied-heading">
+          <div className="flex items-baseline justify-between border-b-[1.5px] border-[var(--az-rule)] pb-2">
+            <h2 id="studied-heading" className="font-serif text-[1.35rem] font-semibold text-ink">Diseases studied</h2>
+            <span className="text-[0.8rem] text-ink-muted tabular-nums">{runs.length}</span>
+          </div>
+          <ul className="mt-5 grid grid-cols-[repeat(auto-fill,minmax(min(320px,100%),1fr))] gap-3">
             {runs.map((r) => <li key={r.disease_id}><StudiedCard run={r} /></li>)}
           </ul>
         </section>
@@ -76,7 +79,11 @@ export function Landing() {
   )
 }
 
-const STATUS_WORD = { ready: '● ready', collecting: '◐ collecting', failed: '✕ failed' } as const
+const STATUS_WORD = {
+  ready: { text: 'ready', className: 'text-ok' },
+  collecting: { text: 'collecting', className: 'text-primary' },
+  failed: { text: 'failed', className: 'text-destructive' },
+} as const
 
 function StudiedCard({ run }: { run: RunSummary }) {
   const latest = run.versions[run.versions.length - 1]
@@ -86,16 +93,19 @@ function StudiedCard({ run }: { run: RunSummary }) {
   const to = ready
     ? diseasePath(run.disease_id, 'reports')
     : diseasePath(run.disease_id, 'discover', latest?.version ?? null)
+  const word = STATUS_WORD[status]
   return (
-    <Link to={to} className="flex min-h-11 flex-col gap-1 rounded-sm border border-rule bg-panel p-4 hover:border-primary">
-      <span className="font-serif text-[1.05rem] font-semibold text-ink">{run.disease_name}</span>
-      <span className="text-[0.75rem] text-ink-muted">
+    <Link to={to}
+          className="group flex h-full min-h-11 flex-col gap-1.5 rounded-sm border border-rule bg-panel px-5 py-4 transition-colors hover:border-primary focus-visible:border-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
+      <span className="font-serif text-[1.15rem] leading-snug font-semibold text-ink">{run.disease_name}</span>
+      <span className="text-[0.75rem] text-ink-muted tabular-nums">
         {run.disease_id}{latest ? ` · v${latest.version}` : ''}
+        {latest?.created_at ? ` · ${latest.created_at.slice(0, 10)}` : ''}
       </span>
-      <span className="text-[0.8rem] text-ink-muted">
-        {STATUS_WORD[status]}{latest?.created_at ? ` · collected ${latest.created_at.slice(0, 10)}` : ''}
+      <span className={`text-[0.8rem] font-medium ${word.className}`}>{word.text}</span>
+      <span className="mt-auto pt-2 text-[0.85rem] font-medium text-primary group-hover:underline underline-offset-2">
+        {ready ? 'Open reports →' : 'See progress →'}
       </span>
-      <span className="text-[0.85rem] text-primary">{ready ? 'Open reports →' : 'See progress →'}</span>
     </Link>
   )
 }

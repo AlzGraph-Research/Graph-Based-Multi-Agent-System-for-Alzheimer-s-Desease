@@ -25,25 +25,25 @@ export function Sidebar() {
   const name = runs.find((r) => r.disease_id === diseaseId)?.disease_name ?? diseaseId
 
   return (
-    <nav aria-label="Disease" className="flex h-full flex-col px-5 pt-6 pb-5">
-      <Link to="/" className="mb-4 text-[0.84rem] text-primary underline-offset-2 hover:underline">
+    <nav aria-label="Disease" className="flex h-full flex-col px-5 pt-3 pb-4">
+      <Link to="/" className="-ml-0.5 mb-3 inline-flex min-h-9 items-center self-start text-[0.8rem] font-medium text-primary underline-offset-2 hover:underline">
         ← All diseases
       </Link>
-      <div className="mb-3">
-        <div className="text-[0.68rem] tracking-[0.08em] text-ink-muted">DISEASE</div>
-        <div className="font-serif text-[1.25rem] leading-tight text-ink">{name}</div>
-        <div className="text-[0.72rem] text-ink-muted">{diseaseId}</div>
+      <div className="mb-4">
+        <div className="text-[0.66rem] font-medium tracking-[0.1em] text-ink-muted">DISEASE</div>
+        <div className="mt-0.5 font-serif text-[1.375rem] leading-[1.2] font-semibold text-ink">{name}</div>
+        <div className="mt-0.5 text-[0.72rem] text-ink-muted tabular-nums">{diseaseId}</div>
       </div>
       <VersionPicker />
       <Link to={link('discover')}
-            className="mb-5 inline-flex h-9 items-center justify-center rounded-sm bg-primary px-3 text-[0.84rem] font-medium text-primary-foreground hover:opacity-90">
+            className="mb-6 flex min-h-11 w-full items-center justify-center rounded-sm bg-primary px-3 text-[0.88rem] font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary">
         Run a new discovery
       </Link>
 
       {NAV.map((group) => (
         <div key={group.title || group.items[0].sub} className="mb-4">
           {group.title && (
-            <div className="mb-1 text-[0.68rem] font-medium tracking-[0.08em] text-ink-muted">
+            <div className="mb-1 text-[0.66rem] font-medium tracking-[0.1em] text-ink-muted">
               {group.title}
             </div>
           )}
@@ -53,7 +53,8 @@ export function Sidebar() {
                 <NavLink
                   to={link(item.sub)}
                   className={({ isActive }) => cn(
-                    '-mx-2 flex items-center gap-2 rounded-sm border-l-2 border-transparent px-2 py-[0.3rem] text-[0.84rem] text-ink transition-colors hover:bg-accent',
+                    '-mx-2 flex min-h-9 items-center gap-2 rounded-r-sm border-l-2 border-transparent px-2 py-1 text-[0.85rem] text-ink transition-colors hover:bg-accent',
+                    item.agent && 'pl-4',
                     isActive && 'border-primary bg-white font-semibold text-primary hover:bg-white',
                   )}
                 >
@@ -66,7 +67,7 @@ export function Sidebar() {
         </div>
       ))}
 
-      <Link to="/guide" className="mt-auto text-[0.84rem] text-primary underline-offset-2 hover:underline">
+      <Link to="/guide" className="mt-auto inline-flex min-h-9 items-center self-start border-t border-rule pt-3 text-[0.82rem] text-primary underline-offset-2 hover:underline">
         About &amp; how to use
       </Link>
     </nav>

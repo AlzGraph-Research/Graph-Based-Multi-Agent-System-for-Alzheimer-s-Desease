@@ -51,15 +51,16 @@ describe('DiseaseSearch', () => {
     vi.unstubAllGlobals()
   })
 
-  it('marks a returned id that is already in /api/runs as ready', async () => {
+  it('marks a returned id that is already in /api/runs as studied, the others as new', async () => {
     renderSearch()
     fireEvent.change(screen.getByRole('combobox'), { target: { value: 'alzheimer' } })
     const options = await screen.findAllByRole('option')
     expect(options).toHaveLength(2)
     expect(options[0].textContent).toContain('Alzheimer disease')
     expect(options[0].textContent).toContain('MONDO_0004975')
-    expect(options[0].textContent).toContain('ready')
-    expect(options[1].textContent).not.toContain('ready')
+    expect(options[0].textContent).toContain('studied')
+    expect(options[1].textContent).not.toContain('studied')
+    expect(options[1].textContent).toContain('new')
   })
 
   it('waits 300 ms after the last keystroke and sends one request', async () => {
