@@ -182,3 +182,17 @@ def test_find_pmids_comma_list_still_works():
 def test_empty_bracket_tidy():
     assert strip_unverified_pmids("Shown (see ) here.", set())[0] == "Shown here."
     assert "f()" in strip_unverified_pmids("call f() now", set())[0]
+
+
+def test_search_literature_uses_the_versions_disease_query(monkeypatch):
+    from alzgraph.agents import evidence
+    terms = []
+
+    def fake(term, retmax=0, sort=None):
+        terms.append(term)
+        return {"idlist": []}
+
+    monkeypatch.setattr(evidence, "esearch", fake)
+    q = '"HIV infection"[Title/Abstract] OR "HIV Infections"[MeSH Terms]'
+    assert search_literature("UBE2I", None, "HIV infectious disease", disease_query=q) == []
+    assert terms == [f'"UBE2I"[Title/Abstract] AND ({q})']

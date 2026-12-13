@@ -338,7 +338,8 @@ def _collect(run: _Run, settings: CollectSettings, parent_meta: VersionMeta | No
     run.stage_event("evidence", "running",
                     f"fetching papers for the top {len(A.top_genes)} candidates")
     disease_name = data["opentargets"]["disease"]["name"]
-    evidence = (fetch_evidence(A.top_genes, disease_name, work, k=settings.papers_per_gene)
+    evidence = (fetch_evidence(A.top_genes, disease_name, work, k=settings.papers_per_gene,
+                               disease_query=data["pubmed"].get("disease_query"))
                 if A.top_genes else {})
     evidence = _version_evidence(evidence, A.top_genes, settings.papers_per_gene)
     with_papers = sum(bool(evidence[g]["papers"]) for g in evidence)

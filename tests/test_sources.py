@@ -132,3 +132,110 @@ def test_step_pubmed_ignores_cache_of_another_disease(tmp_path, monkeypatch):
     ot, st, terms = _pubmed_cache_setup(tmp_path, monkeypatch, "Other disease")
     step_pubmed(ot, st, tmp_path, False)
     assert len([t for t in terms if '"A"' in t or '"B"' in t]) == 4
+
+
+@pytest.mark.parametrize("term,ok", [
+    ("HIV infection", True), ("Alzheimer's disease", True), ("paralysis agitans", True),
+    ("AD", False), ("HIV INFECT", False), ("Infection, HIV", False),
+    ("Human immunodeficiency virus infection (disorder)", False),
+    ("[X]Dementia in Alzheimer's disease", False), ("AD - Alzheimer's disease", False),
+    ("Parkinson's disease NOS", False), ("Unspecified human immunodeficiency virus disease", False),
+])
+def test_usable_synonym(term, ok):
+    from alzgraph.sources.pubmed import usable_synonym
+    assert usable_synonym(term) is ok
+
+
+def test_disease_query_of_the_name_alone_is_the_old_query():
+    from alzgraph.sources.pubmed import build_disease_query, disease_part
+    assert build_disease_query("Test disease") == disease_part("Test disease") \
+        == '"Test disease"[Title/Abstract]'
+
+
+def test_disease_query_ors_each_phrase_and_heading_once():
+    from alzgraph.sources.pubmed import build_disease_query
+    q = build_disease_query("HIV infectious disease", ["HIV infection", 'hiv  "infection"'],
+                            ["HIV Infections", "HIV Infections"])
+    assert q == ('"HIV infectious disease"[Title/Abstract] OR "HIV infection"[Title/Abstract]'
+                 ' OR "HIV Infections"[MeSH Terms]')
+
+
+def test_lookup_disease_terms_keeps_the_most_used_synonyms(monkeypatch):
+    from alzgraph.sources import opentargets, pubmed
+    monkeypatch.setattr(opentargets, "disease_synonyms", lambda efo_id: (
+        ["HIV", "HIV infection", "Infection, HIV", "HIV Infections", "rare phrase",
+         "human immunodeficiency virus", "HIV infectious disease"], ["D015658", "C000001"]))
+    counts = {"HIV infection": 79718, "HIV Infections": 13504, "rare phrase": 3,
+              "human immunodeficiency virus": 106892}
+    counted = []
+
+    def fake(term, retmax=0, sort=None):
+        phrase = term.split('"')[1]
+        counted.append(phrase)
+        return {"count": str(counts[phrase])}
+    monkeypatch.setattr(pubmed, "esearch", fake)
+    monkeypatch.setattr(pubmed, "mesh_heading", {"D015658": "HIV Infections"}.get)
+    synonyms, headings = pubmed.lookup_disease_terms(
+        {"id": "MONDO_0005109", "name": "HIV infectious disease"})
+    assert synonyms == ["human immunodeficiency virus", "HIV infection", "HIV Infections"]
+    assert headings == ["HIV Infections"]
+    assert sorted(counted) == sorted(counts)
+
+
+def test_lookup_disease_terms_without_open_targets_keeps_the_name(monkeypatch):
+    from alzgraph.sources import opentargets, pubmed
+
+    def down(efo_id):
+        raise ConnectionError("no route")
+    monkeypatch.setattr(opentargets, "disease_synonyms", down)
+    assert pubmed.lookup_disease_terms({"id": "X", "name": "Test disease"}) == ([], [])
+
+
+def test_step_pubmed_searches_the_disease_by_its_synonyms(tmp_path, monkeypatch):
+    from alzgraph.io import read_json
+    from alzgraph.sources import pubmed
+    monkeypatch.setattr(pubmed, "lookup_disease_terms",
+                        lambda disease: (["HIV infection"], ["HIV Infections"]))
+    terms = []
+
+    def fake(term, retmax=0, sort=None):
+        terms.append(term)
+        return {"count": "7"}
+    monkeypatch.setattr(pubmed, "esearch", fake)
+    ot = {"disease": {"id": "MONDO_0005109", "name": "HIV infectious disease"}}
+    st = {"nodes": [{"symbol": "UBE2I", "gene_id": "E1"}]}
+    out = step_pubmed(ot, st, tmp_path, False)
+    q = ('"HIV infectious disease"[Title/Abstract] OR "HIV infection"[Title/Abstract]'
+         ' OR "HIV Infections"[MeSH Terms]')
+    assert out["disease_query"] == q
+    assert out["disease_terms"] == {"phrases": ["HIV infectious disease", "HIV infection"],
+                                    "mesh_headings": ["HIV Infections"]}
+    assert f'"UBE2I"[Title/Abstract] AND ({q})' in terms
+    assert read_json(tmp_path / "pubmed_counts_cache.json")["query"] == q
+
+
+def test_step_pubmed_requeries_genes_counted_with_another_disease_query(tmp_path, monkeypatch):
+    from alzgraph.sources import pubmed
+    ot, st, terms = _pubmed_cache_setup(tmp_path, monkeypatch, "Test disease")
+    monkeypatch.setattr(pubmed, "lookup_disease_terms", lambda disease: (["test illness"], []))
+    out = step_pubmed(ot, st, tmp_path, False)
+    assert len([t for t in terms if '"A"' in t or '"B"' in t]) == 4
+    assert {r["n_cooccurrence"] for r in out["records"]} == {7}
+
+
+def test_fetch_evidence_searches_again_with_another_disease_query(tmp_path, monkeypatch):
+    from alzgraph.io import write_json
+    from alzgraph.sources import pubmed
+    q = '"D"[Title/Abstract] OR "D illness"[Title/Abstract]'
+    write_json(tmp_path / "pubmed_evidence.json", {
+        "OLD": {"total_papers": 0, "papers": []},
+        "SAME": {"total_papers": 1, "papers": [{"pmid": "1"}], "query": q}})
+    terms = []
+
+    def fake(term, retmax=0, sort=None):
+        terms.append(term)
+        return {"count": "0", "idlist": []}
+    monkeypatch.setattr(pubmed, "esearch", fake)
+    out = pubmed.fetch_evidence(["OLD", "SAME"], "D", tmp_path, k=3, disease_query=q)
+    assert terms == [f'"OLD"[Title/Abstract] AND ({q})']
+    assert out["OLD"]["query"] == q and out["SAME"]["papers"] == [{"pmid": "1"}]

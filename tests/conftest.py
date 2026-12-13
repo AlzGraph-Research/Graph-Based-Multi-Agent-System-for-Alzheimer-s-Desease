@@ -9,6 +9,13 @@ from alzgraph.snapshot import export_snapshot, load_snapshot
 ALZ_CACHE = Path(__file__).resolve().parents[1] / "data" / "cache" / "MONDO_0004975"
 
 
+@pytest.fixture(autouse=True)
+def no_disease_synonyms(request, monkeypatch):
+    if request.node.get_closest_marker("network") is None:
+        from alzgraph.sources import opentargets
+        monkeypatch.setattr(opentargets, "disease_synonyms", lambda efo_id: ([], []))
+
+
 @pytest.fixture
 def alz_cache():
     if not (ALZ_CACHE / "opentargets.json").exists():

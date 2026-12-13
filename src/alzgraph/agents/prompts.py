@@ -119,7 +119,9 @@ higher max_seeds.
 partners_per_seed or a lower string_min_score.
 - pathway_coverage (too few network genes are in a pathway): pathways, include_kegg true, or \
 refresh true to fetch Reactome and KEGG again.
-- literature_coverage (too few top candidates have papers): pubmed, a higher papers_per_gene.
+- literature_coverage (too few top candidates have papers): pubmed, a higher papers_per_gene. \
+When its `suggest` is null, PubMed has too few papers about the disease itself and no setting \
+can fix it: accept.
 
 Fields each agent may change, with their allowed values:
 {fields}

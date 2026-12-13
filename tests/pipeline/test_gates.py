@@ -82,3 +82,12 @@ def test_pathway_coverage_counts_kegg_membership(tiny_work):
     G1 = build_graph(*args, kegg=tiny_kegg())
     cov = lambda G: _by_name(sufficiency(sources, G, analyze(G)))["pathway_coverage"]  # noqa: E731
     assert cov(G1).metrics["covered"] == cov(G0).metrics["covered"] + 4  # S10, S11, P3, P4: KEGG only
+
+
+def test_literature_gate_suggests_no_agent_when_the_disease_has_few_papers(tiny):
+    sources, G, A = tiny
+    sources = {**sources, "pubmed_counts": {**sources["pubmed_counts"], "n_disease_papers": 15}}
+    r = _by_name(sufficiency(sources, G, A))["literature_coverage"]
+    assert not r.passed
+    assert r.metrics["suggest"] is None and r.metrics["disease_papers"] == 15
+    assert "Only 15 PubMed papers" in r.message

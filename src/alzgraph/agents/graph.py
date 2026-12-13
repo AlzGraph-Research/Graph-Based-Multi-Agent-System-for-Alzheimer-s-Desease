@@ -325,7 +325,8 @@ def _build(ctx: _Ctx):
                     continue
                 budget.charge_tool()
                 t0 = time.perf_counter()
-                papers = search_literature(g, None, kb.disease_name, k=FETCH_K)
+                papers = search_literature(g, None, kb.disease_name, k=FETCH_K,
+                                           disease_query=kb.disease_query)
                 extra.setdefault(g, []).extend(papers)
                 ctx.add("hypothesize", "tool", {"tool": "search_literature", "gene": g,
                                                 "reason": reason, "n_papers": len(papers)}, t0)
@@ -366,7 +367,8 @@ def _build(ctx: _Ctx):
             if v.verdict == "need_more_evidence":
                 budget.charge_tool()
                 t1 = time.perf_counter()
-                papers = search_literature(g, v.literature_query, kb.disease_name)
+                papers = search_literature(g, v.literature_query, kb.disease_name,
+                                           disease_query=kb.disease_query)
                 extra.setdefault(g, []).extend(papers)
                 ctx.add("critique", "tool", {"tool": "search_literature", "gene": g,
                                              "query": v.literature_query,

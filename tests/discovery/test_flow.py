@@ -87,7 +87,8 @@ def test_discover_drops_card_after_two_revisions(tiny_kb):
 def test_discover_need_more_evidence_searches_once(tiny_kb, monkeypatch):
     seen = []
     monkeypatch.setattr(flow_mod, "search_literature",
-                        lambda g, topic, d, k=5: seen.append((g, topic, k)) or [])
+                        lambda g, topic, d, k=5, disease_query=None:
+                        seen.append((g, topic, k)) or [])
     fake = FakeLLM({"hypothesis": [_card()] * 2,
                     "critic": [_verdict("need_more_evidence", ["missing"], "tau"), _verdict()],
                     "orchestrator": [Abstract(text="ok", cited_pmids=[])]})

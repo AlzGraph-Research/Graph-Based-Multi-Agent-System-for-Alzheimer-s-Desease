@@ -59,7 +59,8 @@ class _Run:
     def fetch(self, gene: str, query: str | None, reason: str, k: int = 5) -> list[dict]:
         self.budget.charge_tool()
         t0 = time.perf_counter()
-        papers = search_literature(gene, query, self.kb.disease_name, k=k)
+        papers = search_literature(gene, query, self.kb.disease_name, k=k,
+                                   disease_query=self.kb.disease_query)
         self.add("hypotheses", "tool", {"tool": "search_literature", "gene": gene,
                                         "query": query, "reason": reason,
                                         "n_papers": len(papers)}, t0)

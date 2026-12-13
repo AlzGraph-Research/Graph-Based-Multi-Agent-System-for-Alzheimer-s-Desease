@@ -20,6 +20,7 @@ class KnowledgeBase:
     disease_id: str
     disease_name: str
     retrieved_at: str = ""
+    disease_query: str = ""
 
     @classmethod
     def from_snapshot(cls, snap: Snapshot) -> "KnowledgeBase":
@@ -27,10 +28,12 @@ class KnowledgeBase:
         for key, got in (("top_genes", A.top_genes), ("top_pw", A.top_pw)):
             if list(got) != list(snap.analysis[key]):
                 raise SnapshotError(f"analysis drift: recomputed {key} differs from the snapshot")
+        pubmed = snap.sources.get("pubmed_counts") or {}
         return cls(G=snap.graph, A=A, evidence=snap.evidence, hypotheses=snap.hypotheses,
                    disease_id=snap.manifest["disease_id"],
                    disease_name=snap.manifest["disease_name"],
-                   retrieved_at=snap.manifest.get("retrieved_at", ""))
+                   retrieved_at=snap.manifest.get("retrieved_at", ""),
+                   disease_query=pubmed.get("disease_query") or "")
 
 
 def load_kb(path: Path | None = None) -> KnowledgeBase:

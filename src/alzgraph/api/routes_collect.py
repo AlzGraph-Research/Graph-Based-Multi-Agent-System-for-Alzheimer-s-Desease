@@ -199,7 +199,8 @@ def build_router() -> APIRouter:
             return refusal
         try:
             papers = search_literature(gene, None, kb.disease_name,
-                                       k=min(have + TARGETED_MORE, TARGETED_MAX), strict=True)
+                                       k=min(have + TARGETED_MORE, TARGETED_MAX), strict=True,
+                                       disease_query=kb.disease_query)
         except Exception as e:  # noqa: BLE001 - any PubMed failure is an outage to the user
             log.warning("targeted PubMed search failed: %s: %s", type(e).__name__, e)
             raise HTTPException(502, PUBMED_DOWN)  # no question is spent

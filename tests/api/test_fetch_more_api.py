@@ -129,7 +129,7 @@ PAPERS = [{"pmid": "1", "title": "already in v1", "abstract": "a"},
 def searched(monkeypatch):
     seen = []
 
-    def fake(gene, topic, disease_name, k=5, strict=False):
+    def fake(gene, topic, disease_name, k=5, strict=False, disease_query=None):
         seen.append((gene, topic, disease_name, k, strict))
         return [dict(p) for p in PAPERS]
 
@@ -220,7 +220,7 @@ def test_targeted_pubmed_session_and_daily_limits(app, c, searched, cfg):
 
 
 def test_targeted_pubmed_network_error_502(app, c, monkeypatch):
-    def down(gene, topic, disease_name, k=5, strict=False):
+    def down(gene, topic, disease_name, k=5, strict=False, disease_query=None):
         raise ConnectionError("no route to eutils")
 
     monkeypatch.setattr(routes_collect, "search_literature", down)
@@ -245,7 +245,7 @@ def test_targeted_papers_carry_forward_to_a_fetch_more_version(app, c, searched,
 
 
 def test_targeted_pubmed_502_spends_no_question(app, c, monkeypatch):
-    def down(gene, topic, disease_name, k=5, strict=False):
+    def down(gene, topic, disease_name, k=5, strict=False, disease_query=None):
         raise ConnectionError("no route")
 
     monkeypatch.setattr(routes_collect, "search_literature", down)
@@ -259,7 +259,7 @@ def test_targeted_pubmed_502_spends_no_question(app, c, monkeypatch):
 def test_targeted_pubmed_daily_slot_gone_meanwhile(app, c, monkeypatch):
     limits = app.state.limits
 
-    def racing(gene, topic, disease_name, k=5, strict=False):
+    def racing(gene, topic, disease_name, k=5, strict=False, disease_query=None):
         while limits.questions.take():  # other requests use the last slots meanwhile
             pass
         return [dict(p) for p in PAPERS]

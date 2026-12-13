@@ -41,3 +41,10 @@ def test_load_kb_uses_env(tiny_work, tmp_path, monkeypatch):
 @pytest.mark.regression
 def test_real_kb_matches_release(real_kb):
     assert real_kb.A.top_genes[:3] == ["PRKACA", "SRC", "DLG4"]
+
+
+def test_kb_reads_the_disease_query_of_its_snapshot(tiny_work, tmp_path):
+    snap = load_snapshot(export_snapshot(tiny_work, tmp_path / "q"))
+    assert KnowledgeBase.from_snapshot(snap).disease_query == ""
+    snap.sources["pubmed_counts"]["disease_query"] = '"Test disease"[Title/Abstract]'
+    assert KnowledgeBase.from_snapshot(snap).disease_query == '"Test disease"[Title/Abstract]'
