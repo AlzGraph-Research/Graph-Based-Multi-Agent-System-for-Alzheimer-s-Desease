@@ -417,7 +417,7 @@ workflow, commit messages and how pull requests are reviewed.
 | Daffa Kautsar | |
 | Faisal Firdaus | |
 | Muhammad Heru Redyanto | |
-| Salahuddin Yusuf Zhafran Fajr |  |
+| Salahuddin Yusuf Zhafran Fajr | |
 
 ## Disclaimer
 
