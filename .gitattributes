@@ -1,0 +1,2 @@
+# shell scripts run inside Linux images: keep LF on every checkout
+*.sh text eol=lf
