@@ -29,6 +29,7 @@ export const NAV: NavGroup[] = [
     title: 'EXPLORE',
     items: [
       { sub: 'graph', label: 'Knowledge graph' },
+      { sub: 'agents', label: 'Agent network' },
       { sub: 'ask', label: 'Ask the agents' },
     ],
   },

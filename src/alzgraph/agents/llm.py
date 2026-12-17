@@ -8,7 +8,8 @@ from pydantic import BaseModel
 
 T = TypeVar("T", bound=BaseModel)
 Role = Literal["orchestrator", "hypothesis", "critic"]
-CLIENT_TIMEOUT_S = 30
+# 30 s suits an API; LLM_TIMEOUT_S raises it for the free CLI-backed gateway
+CLIENT_TIMEOUT_S = float(os.environ.get("LLM_TIMEOUT_S") or 30)
 CLIENT_MAX_RETRIES = 1
 
 
