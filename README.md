@@ -289,6 +289,7 @@ opens its reports. Inside a disease, the sidebar shows:
 | | Pathways (Reactome + KEGG) | Gene–pathway membership from both sources |
 | | PubMed | Literature counts and evidence per gene |
 | EXPLORE | Knowledge graph | The merged graph (Cytoscape.js), with a gene drawer |
+| | Agent network | Live graph of the agents, the messages between them and, when the cluster is on, the compute resources |
 | | Ask the agents | Free-form questions answered by the agents |
 | Bottom | About & how to use | What AlzGraph is, how it meets the project requirements, and the how-to |
 
@@ -369,6 +370,15 @@ Deploying to a Hugging Face Space: see [deploy/hf-space/README.md](deploy/hf-spa
 | `APP_SESSION_LIMIT` | `5` | Questions, discoveries and targeted PubMed searches per browser session. |
 | `APP_DAILY_LIMIT` | `20` | Questions, discoveries and targeted PubMed searches per UTC day, for the whole app. |
 | `APP_DAILY_RUNS` | `3` | Collection runs (new disease or fetch-more) per UTC day. |
+
+### Optional: hybrid cloud + laptop cluster
+
+With `ALZGRAPH_CLUSTER=cloud`, collections can run on the team's laptops while their owners
+are asleep, joined to the Space by Tailscale, and the agents can use a free OpenAI-compatible
+LLM gateway (Claude Code, Gemini CLI or a free Gemini key). It is off by default and the
+public demo does not use it. See [docs/cluster.md](docs/cluster.md),
+[deploy/hf-space-cluster/](deploy/hf-space-cluster/README.md) and
+[deploy/node/](deploy/node/README.md).
 
 ### Command line (still supported)
 
