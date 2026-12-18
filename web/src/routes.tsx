@@ -4,7 +4,7 @@ import { PublicShell } from '@/layout/PublicShell'
 import { Discover } from '@/pages/Discover'
 import { Guide } from '@/pages/Guide'
 import { Landing } from '@/pages/Landing'
-import { LazyAgentPage, LazyAsk, LazyGraphPage, LazyReport } from '@/pages/lazy'
+import { LazyAgentPage, LazyAgentsPage, LazyAsk, LazyGraphPage, LazyReport } from '@/pages/lazy'
 import { Placeholder } from '@/pages/Placeholder'
 import { Reports } from '@/pages/Reports'
 import { DiseaseIndex } from '@/routes/DiseaseIndex'
@@ -42,6 +42,7 @@ export const routes: RouteObject[] = [
           { path: 'reports/:discoveryId', element: <LazyReport /> },
           { path: 'data/:agent', element: <LazyAgentPage /> },
           { path: 'graph', element: <LazyGraphPage /> },
+          { path: 'agents', element: <LazyAgentsPage /> },
           { path: 'ask', element: <LazyAsk /> },
           { path: '*', element: notFound },
         ],

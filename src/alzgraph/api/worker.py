@@ -111,9 +111,14 @@ def _run_inline(store: RunStore, disease_id: str, version: int, llm=None) -> Non
 
 class CollectionQueue:
     def __init__(self, store: RunStore, limits, mode: ProcessMode = ProcessMode.PROCESS,
-                 start_method: str = "spawn", llm_factory: Callable[[], object] | None = None):
+                 start_method: str = "spawn", llm_factory: Callable[[], object] | None = None,
+                 cluster=None):
         """`llm_factory` gives the Orchestrator's LLM in INLINE mode; a worker process
-        builds its own from the environment."""
+        builds its own from the environment. With `cluster` (an
+        `alzgraph.cluster.executor.ClusterExecutor`), PROCESS mode hands each collection to
+        the cluster's main orchestrator, which runs it on the cloud worker slot (this
+        process path) or on a sleeping physical device."""
+        self.cluster = cluster
         self.store = store
         self.limits = limits
         self.mode = mode
@@ -266,6 +271,8 @@ class CollectionQueue:
             self._stopping = True
             proc, thread = self._proc, self._thread
             self._cv.notify_all()
+        if self.cluster is not None:
+            self.cluster.cancel_current(INTERRUPTED)
         if proc is not None:
             _stop(proc, timeout)
         if thread is not None:
@@ -363,6 +370,17 @@ class CollectionQueue:
                    if self.llm_factory is not None and use_llm else None)
             _run_inline(self.store, did, v, llm)
             return 0
+        if self.cluster is not None:
+            with self._cv:
+                if self._stopping:
+                    return None
+            return self.cluster.execute(did, v, use_llm,
+                                        lambda: self._execute_process(did, v, use_llm),
+                                        self.max_run_s)
+        return self._execute_process(did, v, use_llm)
+
+    def _execute_process(self, did: str, v: int, use_llm: bool) -> int | str | None:
+        """Run the collection in a local worker process (see `_execute`)."""
         ctx = multiprocessing.get_context(self.start_method)
         proc = ctx.Process(target=self._target, args=(str(self.store.root), did, v),
                            kwargs={} if use_llm else {"use_llm": False},
