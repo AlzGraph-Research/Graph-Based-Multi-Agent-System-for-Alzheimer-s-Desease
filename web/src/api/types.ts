@@ -560,3 +560,47 @@ export interface ReportDoc {
   in_silico: string
   sections: Section[]
 }
+
+// ---- the compute cluster (src/alzgraph/cluster, GET /api/cluster) --------------------
+
+export interface ClusterResource {
+  id: string
+  kind: 'cloud' | 'physical'
+  slots: number
+  speed: number
+  available: boolean
+  window_left_s: number | null
+  reason: string
+  running: string[]
+  free_slots: number
+}
+
+export interface ClusterJob {
+  id: string
+  kind: string
+  state: 'queued' | 'placed' | 'running' | 'done' | 'failed' | 'cancelled'
+  resource: string | null
+  attempts: number
+  submitted_at: number
+  started_at: number | null
+  finished_at: number | null
+  disease_id: string | null
+  version: number | null
+}
+
+export interface ClusterTrace {
+  seq: number
+  ts: number
+  from: string | null
+  to: string | null
+  type: string
+  job: string | null
+}
+
+export interface ClusterState {
+  enabled: boolean
+  policy: string | null
+  resources: ClusterResource[]
+  jobs: ClusterJob[]
+  trace: ClusterTrace[]
+}

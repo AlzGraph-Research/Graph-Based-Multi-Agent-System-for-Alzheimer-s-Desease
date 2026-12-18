@@ -97,6 +97,9 @@ def _clean_env(drop: tuple[str, ...]) -> dict:
 
 
 def _run(cmd: list[str], stdin: str, env: dict, timeout: float) -> str:
+    # resolve on PATH first: on Windows the CLIs are `claude.cmd` / `gemini.cmd`, which
+    # CreateProcess does not find from the bare name
+    cmd = [shutil.which(cmd[0], path=env.get("PATH")) or cmd[0], *cmd[1:]]
     with tempfile.TemporaryDirectory(prefix="alzgraph-llm-") as cwd:  # no project files
         try:
             p = subprocess.run(cmd, input=stdin, capture_output=True, text=True, env=env,

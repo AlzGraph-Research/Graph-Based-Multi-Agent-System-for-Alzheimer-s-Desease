@@ -21,6 +21,17 @@ def make_remote(config: ApiConfig):
     return HFDatasetRemote(config.hf_dataset, config.hf_token)
 
 
+def _cluster(config: ApiConfig, store: RunStore) -> dict:
+    """With ALZGRAPH_CLUSTER=cloud: the orchestrator and a collection queue that hands
+    its collections to it (docs/cluster.md)."""
+    from alzgraph.cluster import setup
+    if not setup.enabled():
+        return {}
+    orch, executor = setup.build(store, config.data_root)
+    setup.serve(orch)
+    return {"cluster": orch, "cluster_executor": executor}
+
+
 def build_app(config: ApiConfig, fetch=data.fetch_pinned):
     """Pull the dataset (inside RunStore), build the app and seed if needed. The KEGG v2
     and its default discovery are queued here and run in the background once the server
@@ -29,7 +40,7 @@ def build_app(config: ApiConfig, fetch=data.fetch_pinned):
     if remote is not None:
         atexit.register(remote.close)
     store = RunStore(config.data_root, remote=remote)
-    app = create_app(config, store)
+    app = create_app(config, store, **_cluster(config, store))
     try:
         v1 = ensure_seeded(store, fetch=fetch)
     except Exception as e:

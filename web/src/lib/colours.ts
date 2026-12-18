@@ -17,3 +17,9 @@ export const CHART = {
   axis: '#6b6760',
   font: 'Inter, system-ui, "Segoe UI", sans-serif',
 }
+
+/** Agent network (pages/AgentsPage): a step's status, and a compute resource's state. */
+export const STATUS_COLOURS = {
+  idle: '#c9cdd2', queued: '#c9cdd2', running: '#1e4e8c', done: '#5b8a3c', failed: '#b4442f',
+} as const
+export const RESOURCE_COLOURS = { busy: '#1e4e8c', available: '#5b8a3c', away: '#c9cdd2' } as const

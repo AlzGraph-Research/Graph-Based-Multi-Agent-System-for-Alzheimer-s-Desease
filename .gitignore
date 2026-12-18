@@ -48,3 +48,6 @@ CLAUDE.md
 # Web frontend
 web/node_modules/
 web/dist/
+
+# Video recordings and edits (local only)
+output/

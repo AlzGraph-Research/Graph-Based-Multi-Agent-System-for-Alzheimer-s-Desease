@@ -1,6 +1,7 @@
 import json
 import os
 import stat
+import sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -21,6 +22,10 @@ def fake_cli(tmp_path, name, stdout: str, code: int = 0):
         "'stdin': sys.stdin.read(), 'env': dict(os.environ)}))\n"
         f"sys.stdout.write({stdout!r})\nsys.exit({code})\n")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
+    if os.name == "nt":  # no shebangs on Windows: a .cmd wrapper, like the real npm CLIs
+        wrapper = tmp_path / f"{name}.cmd"
+        wrapper.write_text(f'@"{sys.executable}" "{script}" %*\r\n')
+        return str(wrapper), log
     return str(script), log
 
 
