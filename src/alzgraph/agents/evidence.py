@@ -36,13 +36,13 @@ def _clean(text) -> str:
 
 
 def search_literature(gene: str, topic: str | None, disease_name: str, k: int = 5,
-                      strict: bool = False) -> list[dict]:
+                      strict: bool = False, disease_query: str | None = None) -> list[dict]:
     """Live PubMed search; returns [] (and logs) on any failure, or with `strict` raises it
     (a user-requested search reports an outage instead of finding nothing)."""
     gene, topic = _clean(gene), _clean(topic)
     if not gene:
         return []
-    term = f'"{gene}"[Title/Abstract] AND ({disease_part(disease_name)})'
+    term = f'"{gene}"[Title/Abstract] AND ({disease_query or disease_part(disease_name)})'
     if topic:
         term += f" AND ({topic})"
     try:

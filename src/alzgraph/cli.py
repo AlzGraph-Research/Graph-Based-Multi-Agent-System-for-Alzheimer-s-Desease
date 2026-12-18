@@ -76,7 +76,8 @@ def main(argv=None):
     log(f"      novel genes: {len(a.novel)} | top candidates: {', '.join(a.top_genes)}")
     top_genes, top_pw, gs = a.top_genes, a.top_pw, a.gs
 
-    evidence = fetch_evidence(top_genes, disease_name, work) if top_genes else {}
+    evidence = (fetch_evidence(top_genes, disease_name, work,
+                               disease_query=pm.get("disease_query")) if top_genes else {})
     packets = [build_packet(G, H, g, gs[a.best_gene], a.gene_to_pw, set(top_pw), seeds,
                             evidence.get(g, {}).get("papers", []),
                             evidence.get(g, {}).get("total_papers", 0)) for g in top_genes]

@@ -104,3 +104,15 @@ def step_opentargets(efo_id, work, refresh):
 def disease_name(efo_id):
     return ot_gql("query n($id: String!) { disease(efoId: $id) { name } }",
                   {"id": efo_id})["disease"]["name"]
+
+
+SYNONYMS_Q = ("query synonyms($id: String!) "
+              "{ disease(efoId: $id) { synonyms { relation terms } dbXRefs } }")
+
+
+def disease_synonyms(efo_id) -> tuple[list[str], list[str]]:
+    d = ot_gql(SYNONYMS_Q, {"id": efo_id})["disease"] or {}
+    exact = [t for s in d.get("synonyms") or [] if s.get("relation") == "hasExactSynonym"
+             for t in s.get("terms") or []]
+    mesh = [x.split(":", 1)[1] for x in d.get("dbXRefs") or [] if x.upper().startswith("MESH:")]
+    return exact, mesh

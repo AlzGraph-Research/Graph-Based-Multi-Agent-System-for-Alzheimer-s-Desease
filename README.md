@@ -107,7 +107,7 @@ tables, and lets you **ask that agent for more data**.
 | **Open Targets** | Gets every gene associated with the disease, each with a score between 0 and 1. Genes at or above the seed threshold (0.5 by default) become the **seed genes**: the known disease genes the rest of the system starts from. |
 | **STRING** | Places the seed genes in the protein–protein interaction network and adds their interaction partners. These interactions are the edges the ranking algorithms walk along. |
 | **Pathways** | Finds the Reactome and KEGG pathways each gene belongs to. KEGG's "Human Diseases" maps (`hsa05xxx`) and its large overview maps are left out of the ranking. |
-| **PubMed** | Counts how many papers mention each gene together with the disease, and keeps the most relevant papers of the top candidates as evidence for the hypotheses. |
+| **PubMed** | Counts how many papers mention each gene together with the disease, and keeps the most relevant papers of the top candidates as evidence for the hypotheses. The disease is searched for by its name, its most used synonyms and its MeSH heading: see [How the PubMed agent searches for a disease](#how-the-pubmed-agent-searches-for-a-disease). |
 
 <table>
 <tr>
@@ -131,6 +131,65 @@ A new disease is collected while you watch: the progress of each agent is stream
 A run usually takes 5–25 minutes. One run happens at a time; the others wait in a visible
 queue.
 
+### How the PubMed agent searches for a disease
+
+The PubMed agent looks for papers that mention a gene together with the disease. Searching for
+the disease by its Open Targets name alone is not enough, because some of these names are
+phrases that papers rarely use. Open Targets calls HIV "HIV infectious disease", but papers
+write "HIV infection" or "human immunodeficiency virus". With the name alone, none of the top
+ten candidates of the first HIV version had a paper, and raising the number of papers per gene
+from 5 to 15 could not change that.
+
+So the agent searches for the disease by several names at once, joined with `OR`:
+
+1. **Its Open Targets name.**
+2. **Its most used synonyms.** Open Targets lists the exact synonyms of each disease. The
+   agent leaves out those that papers do not use: acronyms and index terms in capitals ("AD",
+   "HIV INFECT"), inverted or qualified forms ("Infection, HIV", "... (disorder)", "[X]...",
+   "... NOS") and acronym pairs ("AD - Alzheimer's disease"). It counts the papers for each
+   remaining synonym (20 synonyms at most) and keeps the 6 found in the most papers. A synonym
+   found in fewer than 20 papers is not used.
+3. **Its MeSH heading.** MeSH is the vocabulary PubMed uses to index papers. The agent looks
+   up the heading of each MeSH id that Open Targets gives for the disease (two at most).
+   Searching for the heading (for HIV, "HIV Infections") also finds papers that are indexed
+   under it but use none of the phrases above.
+
+For HIV, the search becomes:
+
+```text
+"HIV infectious disease"[Title/Abstract]
+OR "human immunodeficiency virus"[Title/Abstract]
+OR "HIV infection"[Title/Abstract]
+OR "HIV Infections"[Title/Abstract]
+OR "Human immunodeficiency virus infection"[Title/Abstract]
+OR "Human immunodeficiency virus disease"[Title/Abstract]
+OR "HTLV-III Infection"[Title/Abstract]
+OR "HIV Infections"[MeSH Terms]
+```
+
+Papers found in PubMed in December 2026:
+
+| Disease (Open Targets name) | Name alone | Full search |
+|---|---|---|
+| HIV infectious disease | 15 | 398,894 |
+| Alzheimer disease | 217,251 | 258,204 |
+| Parkinson disease | 146,196 | 170,349 |
+
+With the full search, 6 of those ten HIV candidates have papers. The literature gate needs 5.
+
+**The same search everywhere.** The search is saved with each version in `pubmed_counts.json`:
+`disease_query` holds the search and `disease_terms` the names and headings it uses. The
+evidence papers, the Hypothesis and Critic agents and the targeted PubMed search all use it,
+so every part of the app searches for the disease in the same way. Counts and evidence saved
+for a gene are reused only if they were found with the same search. If Open Targets cannot be
+reached, the disease is searched for by its name alone, as before. The code is in
+`src/alzgraph/sources/pubmed.py`.
+
+**Older versions.** Versions collected before the full search was added keep the name-only
+search. To collect a disease again with the full search, ask the Pathways agent for more data
+with **Re-fetch pathway data** on. The PubMed agent then runs again too. Asking only for more
+papers per gene keeps the old counts.
+
 ## 4. The Orchestrator: is the data good enough?
 
 Collecting data is not enough: the data must be good enough to rank on. After the four agents
@@ -147,7 +206,9 @@ If a gate fails, the Orchestrator (an LLM agent) decides which agent should fetc
 how. For example, it can ask STRING for more partners per seed, or lower the seed threshold. It
 does this **once per run**, as an automatic fetch-more round. The new data becomes a new version
 labelled "auto". The decision and its reason appear in the run's progress trace on the agent
-pages, so you can always see why a new version appeared.
+pages, so you can always see why a new version appeared. When PubMed has fewer than 100 papers
+about the disease itself, the literature gate suggests no agent, because more papers per gene
+cannot help, and the Orchestrator keeps the data as it is.
 
 ## 5. One knowledge graph
 

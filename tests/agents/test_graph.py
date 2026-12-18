@@ -51,7 +51,7 @@ def _pass(name):
 def no_network(monkeypatch):
     calls = []
 
-    def fake_search(gene, topic, disease_name, k=5):
+    def fake_search(gene, topic, disease_name, k=5, disease_query=None):
         calls.append((gene, topic, k))
         return [{"pmid": f"9{len(calls)}", "year": "2021", "title": "extra",
                  "abstract": "extra abstract"}]

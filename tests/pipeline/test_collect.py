@@ -49,7 +49,7 @@ def fake_steps(monkeypatch, tiny_work, calls):
         calls["pubmed"] = refresh
         return _copy("pubmed_counts.json", work)
 
-    def ev(genes, disease_name, work, k=5):
+    def ev(genes, disease_name, work, k=5, disease_query=None):
         calls["evidence"] = (list(genes), disease_name, k)
         data = read_json(tiny_work / "pubmed_evidence.json")
         write_json(work / "pubmed_evidence.json", data)
@@ -280,7 +280,7 @@ def test_snapshot_holds_only_this_versions_evidence(store, fake_steps, monkeypat
     write_json(work / "hypotheses.json", {"OLD": {"text": "stale"}})
     papers = [{"pmid": str(i), "title": "t", "abstract": "a"} for i in range(4)]
 
-    def ev(genes, disease_name, work, k=5):
+    def ev(genes, disease_name, work, k=5, disease_query=None):
         calls["evidence"] = (list(genes), disease_name, k)
         data = {"P0": {"total_papers": 4, "papers": papers},
                 "STRAY": {"total_papers": 1, "papers": papers[:1]}}
@@ -375,3 +375,26 @@ def test_collect_error_hides_url_query_strings_and_keys(store, fake_steps, monke
 
 def test_error_text_redacts_keys():
     assert "sk-abcdefghijkl" not in collect._error(RuntimeError("bad key sk-abcdefghijkl"))
+
+
+def test_evidence_searches_the_disease_like_the_pubmed_agent(store, fake_steps, tiny_work,
+                                                             monkeypatch):
+    q = '"Test disease"[Title/Abstract] OR "test illness"[Title/Abstract]'
+    queries = []
+
+    def pm(ot_data, st_data, work, refresh):
+        data = {**read_json(tiny_work / "pubmed_counts.json"), "disease_query": q}
+        write_json(work / "pubmed_counts.json", data)
+        return data
+
+    def ev(genes, disease_name, work, k=5, disease_query=None):
+        queries.append(disease_query)
+        data = read_json(tiny_work / "pubmed_evidence.json")
+        write_json(work / "pubmed_evidence.json", data)
+        return data
+
+    monkeypatch.setattr(collect, "step_pubmed", pm)
+    monkeypatch.setattr(collect, "fetch_evidence", ev)
+    out, _ = _run(store, _new(store))
+    assert out.status == "done", out.error
+    assert queries == [q]
